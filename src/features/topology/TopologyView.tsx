@@ -11,7 +11,7 @@ import { formatCompactNumber } from '@/utils/format';
 export function TopologyView() {
   const { activeCluster } = useConsole();
 
-  const upNodes = activeCluster.nodes.filter((n) => n.status === 'UP' && n.reachability === 'REACHABLE').length;
+  const upNodes = activeCluster.nodes.filter((n) => n.status === 'UP' && n.reachability !== 'UNREACHABLE').length;
   const totalNodes = activeCluster.nodes.length;
   const dataCenterCount = new Set(activeCluster.nodes.map((n) => n.dataCenter)).size;
   const activeVAs = activeCluster.virtualActors.filter((va) => va.status === 'ACTIVE').length;

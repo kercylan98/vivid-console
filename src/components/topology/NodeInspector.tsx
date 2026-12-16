@@ -40,8 +40,8 @@ export function NodeInspector() {
   const hostedActors = activeCluster.virtualActors.filter((va) => va.ownerNodeId === node.id);
 
   const isLive = activeCluster.gateway.mode === 'live';
-  const canDrain = !isReadOnly && node.status === 'UP' && node.reachability === 'REACHABLE';
-  const canCrash = !isReadOnly && !isLive && node.status === 'UP' && node.reachability === 'REACHABLE';
+  const canDrain = !isReadOnly && node.status === 'UP' && node.reachability !== 'UNREACHABLE';
+  const canCrash = !isReadOnly && !isLive && node.status === 'UP' && node.reachability !== 'UNREACHABLE';
   const canRecover = !isReadOnly && !isLive && (node.status === 'REMOVED' || node.reachability === 'UNREACHABLE');
 
   return (

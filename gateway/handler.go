@@ -30,6 +30,11 @@ type Config struct {
 	AllowOrigin string
 	// RemoteDrain forwards drain commands to non-local nodes (e.g. via @console-agent Ask).
 	RemoteDrain func(ctx context.Context, nodeID string) error
+	// SnapshotEnricher augments the base observer snapshot with aggregated per-node metrics,
+	// Virtual Actor ownerships (LookupOwnership), tracked KV records, and metrics history.
+	SnapshotEnricher func(base SnapshotResponse) SnapshotResponse
+	// OnStoreMutated optional hook notified when a key is created/updated/deleted via HTTP.
+	OnStoreMutated func(namespace, key string, deleted bool)
 	// StreamUpgrade optional WebSocket /stream handler (plug in coder/websocket or gorilla/websocket).
 	StreamUpgrade http.HandlerFunc
 }
@@ -152,9 +157,9 @@ func (h *Handler) handleHealth(w http.ResponseWriter, _ *http.Request) {
 
 func (h *Handler) handleSnapshot(w http.ResponseWriter, _ *http.Request) {
 	_, rev, nodes, events := h.cfg.Observer.LatestState()
-	coord := h.readCoordinationDTO()
+	coord := ReadCoordination(h.cfg.Admin)
 
-	writeJSON(w, http.StatusOK, SnapshotResponse{
+	resp := SnapshotResponse{
 		Protocol:         ProtocolVersion,
 		ClusterName:      h.cfg.ClusterName,
 		SnapshotRevision: rev,
@@ -164,18 +169,23 @@ func (h *Handler) handleSnapshot(w http.ResponseWriter, _ *http.Request) {
 		StoreRecords:     []StoreRecordDTO{},
 		Events:           events,
 		MetricsHistory:   []MetricSampleDTO{},
-	})
+	}
+	if h.cfg.SnapshotEnricher != nil {
+		resp = h.cfg.SnapshotEnricher(resp)
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
-func (h *Handler) readCoordinationDTO() CoordinationDTO {
-	if h.cfg.Admin == nil {
+// ReadCoordination queries the local Raft coordination replica via clusteradmin.
+func ReadCoordination(admin *clusteradmin.Client) CoordinationDTO {
+	if admin == nil {
 		return CoordinationDTO{Members: []CoordinationMemberDTO{}}
 	}
-	status, err := h.cfg.Admin.Status(2 * time.Second).Result()
+	status, err := admin.Status(2 * time.Second).Result()
 	if err != nil {
 		return CoordinationDTO{Members: []CoordinationMemberDTO{}}
 	}
-	cfg, cfgErr := h.cfg.Admin.Configuration(2 * time.Second).Result()
+	cfg, cfgErr := admin.Configuration(2 * time.Second).Result()
 	members := make([]CoordinationMemberDTO, 0)
 	if cfgErr == nil {
 		for _, id := range cfg.Stable.Voters {
@@ -326,6 +336,9 @@ func (h *Handler) handleUpsertStore(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
 	}
+	if h.cfg.OnStoreMutated != nil {
+		h.cfg.OnStoreMutated(ns, key, false)
+	}
 	writeJSON(w, http.StatusOK, map[string]uint64{"revision": rev})
 }
 
@@ -342,6 +355,9 @@ func (h *Handler) handleDeleteStore(w http.ResponseWriter, r *http.Request) {
 	if err := h.cfg.System.Cluster().Store(ns).Delete(ctx, key, rev); err != nil {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
+	}
+	if h.cfg.OnStoreMutated != nil {
+		h.cfg.OnStoreMutated(ns, key, true)
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }

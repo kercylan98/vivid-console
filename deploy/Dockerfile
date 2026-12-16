@@ -1,5 +1,5 @@
-# Multi-stage build for isolated Vivid demo cluster node + Console Gateway
-FROM golang:1.27-alpine AS builder
+# Multi-stage build for real Vivid cluster node + WebSocket Admin Gateway
+FROM golang:alpine AS builder
 WORKDIR /src
 ENV GOTOOLCHAIN=auto
 
@@ -8,9 +8,8 @@ RUN apk add --no-cache git ca-certificates
 COPY gateway ./gateway
 COPY deploy/cmd ./cmd
 
-# Initialize temporary demo module referencing vivid dev branch
 RUN go mod init vivid-demo-node && \
-    go get github.com/kercylan98/vivid@dev && \
+    go get github.com/kercylan98/vivid@dev github.com/gorilla/websocket@v1.5.3 && \
     go mod tidy && \
     CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/vivid-node ./cmd/vivid-node
 

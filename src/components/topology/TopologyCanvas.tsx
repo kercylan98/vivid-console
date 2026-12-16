@@ -294,6 +294,36 @@ export function TopologyCanvas() {
         aria-label={`${activeCluster.displayName} 集群实时动态拓扑画布`}
       />
 
+      {activeCluster.gateway.mode === 'live' && activeCluster.nodes.length === 0 && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
+          <div
+            className="max-w-sm rounded-xl border px-5 py-4 text-center shadow-lg backdrop-blur-md"
+            style={{
+              backgroundColor: 'var(--bg-overlay)',
+              borderColor: 'var(--border-subtle)',
+            }}
+          >
+            <div className="mb-1.5 flex items-center justify-center gap-2 text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
+              <span
+                className="h-2 w-2 rounded-full animate-pulse"
+                style={{
+                  backgroundColor:
+                    activeCluster.gateway.status === 'disconnected'
+                      ? 'var(--status-unreachable)'
+                      : 'var(--brand-gold)',
+                }}
+              />
+              {activeCluster.gateway.status === 'disconnected'
+                ? 'Vivid Admin Gateway 连接中断'
+                : `正在连接实时集群 ${activeCluster.displayName}...`}
+            </div>
+            <p className="font-mono-tabular text-[11px] break-all" style={{ color: 'var(--text-muted)' }}>
+              {activeCluster.gateway.lastError || activeCluster.gateway.endpointUrl}
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Minimalist floating camera controls */}
       <div
         className="absolute right-3 bottom-3 flex items-center gap-1 rounded-lg border p-1 shadow-sm"

@@ -14,13 +14,14 @@ import (
 // ClusterReachabilityChangedEvent) and maintains the latest monotonic ClusterSnapshot
 // per LocalID, following docs/cluster/events/events.mdx.
 type ObserverActor struct {
-	mu          sync.RWMutex
-	localID     string
-	revision    uint64
-	snapshot    vivid.ClusterSnapshot
-	events      []EventDTO
-	subscribers map[chan StreamFrame]struct{}
-	eventSeq    uint64
+	mu           sync.RWMutex
+	localID      string
+	revision     uint64
+	snapshot     vivid.ClusterSnapshot
+	events       []EventDTO
+	subscribers  map[chan StreamFrame]struct{}
+	eventSeq     uint64
+	SkipRawPatch bool
 }
 
 func NewObserverActor() *ObserverActor {
@@ -85,12 +86,14 @@ func (o *ObserverActor) acceptSnapshot(snap vivid.ClusterSnapshot, eventType, su
 		return
 	}
 
-	nodes := mapSnapshotMembers(snap)
-	o.broadcastLocked(StreamFrame{
-		Type:     "snapshot_patch",
-		Revision: o.revision,
-		Nodes:    nodes,
-	})
+	if !o.SkipRawPatch {
+		nodes := mapSnapshotMembers(snap)
+		o.broadcastLocked(StreamFrame{
+			Type:     "snapshot_patch",
+			Revision: o.revision,
+			Nodes:    nodes,
+		})
+	}
 
 	if eventType != "" {
 		o.eventSeq++

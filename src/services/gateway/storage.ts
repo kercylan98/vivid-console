@@ -52,11 +52,11 @@ export function loadSavedClusterBookmarks(): SavedClusterBookmark[] {
   }
 }
 
-export function saveCustomClusters(clusters: ManagedCluster[]) {
+export function saveCustomClusters(clusters: ManagedCluster[], builtInIds: ReadonlySet<string>) {
   try {
     // Persist user-added clusters (all non-default IDs) cleanly across page reloads
     const custom: SavedClusterBookmark[] = clusters
-      .filter((c) => c.id !== 'cluster-primary' && c.id !== 'cluster-secondary')
+      .filter((c) => !builtInIds.has(c.id))
       .map((c) => ({
         id: c.id,
         name: c.name,

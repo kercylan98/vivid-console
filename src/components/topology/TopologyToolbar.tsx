@@ -143,6 +143,29 @@ export function TopologyToolbar() {
           </Button>
         )}
 
+        {isLive && (
+          <span
+            className="font-mono-tabular hidden items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] md:inline-flex"
+            style={{
+              backgroundColor: 'var(--bg-elevated)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-secondary)',
+            }}
+            title={activeCluster.gateway.endpointUrl}
+          >
+            <span
+              className="h-1.5 w-1.5 rounded-full"
+              style={{
+                backgroundColor:
+                  activeCluster.gateway.status === 'connected'
+                    ? 'var(--status-up)'
+                    : 'var(--status-leaving)',
+              }}
+            />
+            {activeCluster.gateway.status === 'connected' ? '实时流已同步' : '正在同步网关'}
+          </span>
+        )}
+
         <div className="mx-0.5 h-4 w-px" style={{ backgroundColor: 'var(--border-subtle)' }} />
 
         <Button
@@ -155,21 +178,23 @@ export function TopologyToolbar() {
           {isPaused ? '继续' : '暂停'}
         </Button>
 
-        <select
-          aria-label="动画播放倍速"
-          value={simSpeed}
-          onChange={(e) => setSimSpeed(Number(e.target.value))}
-          className="font-mono-tabular h-7 rounded-md border px-2 text-[11px] outline-none"
-          style={{
-            backgroundColor: 'var(--bg-elevated)',
-            borderColor: 'var(--border-subtle)',
-            color: 'var(--text-primary)',
-          }}
-        >
-          <option value={0.5}>0.5x</option>
-          <option value={1}>1.0x</option>
-          <option value={1.75}>1.75x</option>
-        </select>
+        {!isLive && (
+          <select
+            aria-label="动画播放倍速"
+            value={simSpeed}
+            onChange={(e) => setSimSpeed(Number(e.target.value))}
+            className="font-mono-tabular h-7 rounded-md border px-2 text-[11px] outline-none"
+            style={{
+              backgroundColor: 'var(--bg-elevated)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-primary)',
+            }}
+          >
+            <option value={0.5}>0.5x</option>
+            <option value={1}>1.0x</option>
+            <option value={1.75}>1.75x</option>
+          </select>
+        )}
       </div>
     </div>
   );

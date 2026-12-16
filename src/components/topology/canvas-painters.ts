@@ -559,7 +559,7 @@ export function drawNodes(
 
     // 1. State-specific smooth continuous aura & orbital telemetry rings
     if (!reducedMotion) {
-      if (node.status === 'UP' && node.reachability === 'REACHABLE' && node.coordinationKind === 'leader') {
+      if (node.status === 'UP' && node.reachability !== 'UNREACHABLE' && node.coordinationKind === 'leader') {
         const pulse = (timeSec * 0.42) % 1;
         const eased = 1 - Math.pow(1 - pulse, 3);
         ctx.beginPath();

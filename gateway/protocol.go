@@ -156,13 +156,15 @@ type EdgeFlowDelta struct {
 }
 
 type StreamFrame struct {
-	Type         string            `json:"type"` // snapshot_patch | event | edge_flow | va_flight | metrics | ping
-	Revision     uint64            `json:"revision,omitempty"`
-	Nodes        []NodeDTO         `json:"nodes,omitempty"`
-	Coordination *CoordinationDTO  `json:"coordination,omitempty"`
-	Event        *EventDTO         `json:"event,omitempty"`
-	WindowMs     int               `json:"windowMs,omitempty"`
-	Flows        []EdgeFlowDelta   `json:"flows,omitempty"`
-	Sample       *MetricSampleDTO  `json:"sample,omitempty"`
-	Timestamp    int64             `json:"ts,omitempty"`
+	Type          string            `json:"type"` // snapshot_patch | event | edge_flow | va_flight | metrics | ping
+	Revision      uint64            `json:"revision,omitempty"`
+	Nodes         []NodeDTO         `json:"nodes,omitempty"`
+	VirtualActors []VirtualActorDTO `json:"virtualActors,omitempty"`
+	Coordination  *CoordinationDTO  `json:"coordination,omitempty"`
+	StoreRecords  []StoreRecordDTO  `json:"storeRecords,omitempty"`
+	Event         *EventDTO         `json:"event,omitempty"`
+	WindowMs      int               `json:"windowMs,omitempty"`
+	Flows         []EdgeFlowDelta   `json:"flows,omitempty"`
+	Sample        *MetricSampleDTO  `json:"sample,omitempty"`
+	Timestamp     int64             `json:"ts,omitempty"`
 }

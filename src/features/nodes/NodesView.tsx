@@ -174,7 +174,7 @@ export function NodesView() {
       header: '操作',
       align: 'right',
       render: (node) => {
-        const healthy = node.status === 'UP' && node.reachability === 'REACHABLE';
+        const healthy = node.status === 'UP' && node.reachability !== 'UNREACHABLE';
         const recoverable = node.status === 'REMOVED' || node.reachability === 'UNREACHABLE';
         return (
           <div

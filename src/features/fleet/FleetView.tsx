@@ -55,7 +55,7 @@ export function FleetView() {
 
     for (const c of clusters) {
       totalNodes += c.nodes.length;
-      upNodes += c.nodes.filter((n) => n.status === 'UP' && n.reachability === 'REACHABLE').length;
+      upNodes += c.nodes.filter((n) => n.status === 'UP' && n.reachability !== 'UNREACHABLE').length;
       totalActors += c.virtualActors.length;
       totalMsg += c.nodes.reduce((sum, n) => sum + n.runtime.messagesPerSec, 0);
       if (c.coordination.quorumHealthy) healthyQuorums += 1;
@@ -153,7 +153,7 @@ export function FleetView() {
               {filtered.map((cluster) => {
                 const isActive = cluster.id === activeClusterId;
                 const upCount = cluster.nodes.filter(
-                  (n) => n.status === 'UP' && n.reachability === 'REACHABLE'
+                  (n) => n.status === 'UP' && n.reachability !== 'UNREACHABLE'
                 ).length;
                 const dcs = Array.from(new Set(cluster.nodes.map((n) => n.dataCenter)));
                 const msgRate = cluster.nodes.reduce((s, n) => s + n.runtime.messagesPerSec, 0);

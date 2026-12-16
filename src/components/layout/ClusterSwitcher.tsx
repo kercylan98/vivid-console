@@ -33,7 +33,7 @@ export function ClusterSwitcher() {
     };
   }, [open]);
 
-  const upCount = activeCluster.nodes.filter((n) => n.status === 'UP' && n.reachability === 'REACHABLE').length;
+  const upCount = activeCluster.nodes.filter((n) => n.status === 'UP' && n.reachability !== 'UNREACHABLE').length;
 
   return (
     <div ref={containerRef} className="relative">
@@ -101,7 +101,7 @@ export function ClusterSwitcher() {
             {clusters.map((cluster) => {
               const selected = cluster.id === activeClusterId;
               const healthy = cluster.nodes.filter(
-                (n) => n.status === 'UP' && n.reachability === 'REACHABLE'
+                (n) => n.status === 'UP' && n.reachability !== 'UNREACHABLE'
               ).length;
               return (
                 <button

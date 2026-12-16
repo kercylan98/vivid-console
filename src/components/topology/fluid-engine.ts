@@ -100,8 +100,11 @@ export class TopologyFluidEngine {
       toNodeId,
       kind,
       rate,
-      expiresAt: now + 1500,
+      expiresAt: now + 2400,
     });
+    if (this.ribbons.length < 22) {
+      this.spawnRibbon(kind, fromNodeId, toNodeId);
+    }
     if (this.liveFlowHints.length > 96) {
       this.liveFlowHints = this.liveFlowHints.slice(-64);
     }

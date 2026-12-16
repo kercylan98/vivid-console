@@ -9,6 +9,11 @@ import {
   type ReactNode,
 } from 'react';
 import { liveGatewayAdapter } from '@/services/gateway/live-adapter';
+import {
+  createLivePresetClusters,
+  getConfiguredLiveClusterIds,
+  hasConfiguredLiveClusters,
+} from '@/services/gateway/live-presets';
 import { createInitialClusters } from '@/services/gateway/mock-seeds';
 import { deriveWsUrlFromHttp, type GatewayStreamFrame } from '@/services/gateway/protocol';
 import {
@@ -312,18 +317,41 @@ const ConsoleContext = createContext<ConsoleContextValue | null>(null);
 
 export function ConsoleProvider({ children }: { children: ReactNode }) {
   const { can, recordAudit } = useAuth();
+  const builtInIds = useMemo(
+    () =>
+      new Set(
+        hasConfiguredLiveClusters()
+          ? getConfiguredLiveClusterIds()
+          : ['cluster-primary', 'cluster-secondary']
+      ),
+    []
+  );
+
   const [clusters, setClusters] = useState<ManagedCluster[]>(() => {
-    const defaults = createInitialClusters();
-    const bookmarks = loadSavedClusterBookmarks().map((b) => buildClusterFromInput(b, b.id));
-    return [...bookmarks, ...defaults];
+    const defaults = hasConfiguredLiveClusters()
+      ? createLivePresetClusters()
+      : createInitialClusters();
+    const defaultIds = new Set(defaults.map((c) => c.id));
+    const bookmarks = loadSavedClusterBookmarks()
+      .filter((b) => !defaultIds.has(b.id))
+      .map((b) => buildClusterFromInput(b, b.id));
+    return [...defaults, ...bookmarks];
   });
 
   const [activeClusterId, setActiveClusterIdState] = useState<string>(() => {
     const saved = loadSavedActiveClusterId();
-    return saved || 'cluster-primary';
+    const defaults = hasConfiguredLiveClusters()
+      ? createLivePresetClusters()
+      : createInitialClusters();
+    const bookmarks = loadSavedClusterBookmarks();
+    const knownIds = new Set([...defaults.map((c) => c.id), ...bookmarks.map((b) => b.id)]);
+    if (saved && knownIds.has(saved)) return saved;
+    return defaults[0]?.id ?? 'cluster-primary';
   });
   const [activeView, setActiveView] = useState<ConsoleViewId>('topology');
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>('node-east-w1-d210');
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(() =>
+    hasConfiguredLiveClusters() ? null : 'node-east-w1-d210'
+  );
   const [theme, setTheme] = useState<ThemeMode>(() => loadSavedTheme());
   const [isPaused, setIsPaused] = useState(false);
   const [simSpeed, setSimSpeed] = useState(1);
@@ -353,8 +381,8 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
 
   // Persist user-added cluster bookmarks
   useEffect(() => {
-    saveCustomClusters(clusters);
-  }, [clusters]);
+    saveCustomClusters(clusters, builtInIds);
+  }, [clusters, builtInIds]);
 
   // Keyboard shortcuts (1..6 switch views)
   useEffect(() => {
@@ -415,6 +443,81 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     [clusters, activeClusterId]
   );
 
+  // Auto-select first live node when active cluster populates or switches
+  useEffect(() => {
+    if (activeCluster.nodes.length === 0) return;
+    setSelectedNodeId((prev) => {
+      if (prev && activeCluster.nodes.some((n) => n.id === prev)) return prev;
+      return activeCluster.nodes[0]?.id ?? null;
+    });
+  }, [activeCluster.id, activeCluster.nodes]);
+
+  // Background lightweight snapshot polling for OTHER live clusters (for Fleet Overview & Switcher)
+  const otherLiveTargetsKey = useMemo(
+    () =>
+      clusters
+        .filter((c) => c.gateway.mode === 'live' && c.id !== activeCluster.id)
+        .map((c) => `${c.id}|${c.gateway.endpointUrl}|${c.gateway.authToken ?? ''}`)
+        .join(';'),
+    [clusters, activeCluster.id]
+  );
+
+  useEffect(() => {
+    if (!otherLiveTargetsKey) return;
+    let cancelled = false;
+    const targets = otherLiveTargetsKey.split(';').map((entry) => {
+      const [id, endpointUrl, authToken] = entry.split('|');
+      return { id, endpointUrl, authToken: authToken || undefined };
+    });
+
+    const syncOthers = async () => {
+      await Promise.all(
+        targets.map(async (t) => {
+          try {
+            const patch = await liveGatewayAdapter.fetchSnapshotByEndpoint(
+              t.endpointUrl,
+              t.authToken
+            );
+            if (cancelled) return;
+            setClusters((prev) =>
+              prev.map((c) =>
+                c.id === t.id
+                  ? {
+                      ...c,
+                      ...patch,
+                      gateway: {
+                        ...c.gateway,
+                        status: 'connected',
+                        lastError: undefined,
+                        lastSyncedAt: Date.now(),
+                      },
+                    }
+                  : c
+              )
+            );
+          } catch (err) {
+            if (cancelled) return;
+            const message = err instanceof Error ? err.message : '无法连接到 Admin Gateway';
+            setClusters((prev) =>
+              prev.map((c) =>
+                c.id === t.id
+                  ? { ...c, gateway: { ...c.gateway, status: 'disconnected', lastError: message } }
+                  : c
+              )
+            );
+          }
+        })
+      );
+    };
+
+    void syncOthers();
+    const timer = window.setInterval(() => void syncOthers(), 10_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [otherLiveTargetsKey]);
+
   // Live Gateway HTTP baseline snapshot + WebSocket /stream real-time subscription
   const activeMode = activeCluster.gateway.mode;
   const activeEndpoint = activeCluster.gateway.endpointUrl;
@@ -430,7 +533,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
 
     const fetchBaseline = async () => {
       try {
-        const patch = await liveGatewayAdapter.fetchClusterSnapshot(activeCluster);
+        const patch = await liveGatewayAdapter.fetchSnapshotByEndpoint(activeEndpoint, activeToken);
         if (cancelled) return;
         setClusters((prev) =>
           prev.map((c) =>
@@ -481,10 +584,17 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
             return {
               ...c,
               snapshotRevision: Math.max(c.snapshotRevision, frame.revision),
-              nodes: frame.nodes ?? c.nodes,
-              virtualActors: frame.virtualActors ?? c.virtualActors,
-              coordination: frame.coordination ?? c.coordination,
-              storeRecords: frame.storeRecords ?? c.storeRecords,
+              nodes: Array.isArray(frame.nodes) ? frame.nodes : c.nodes,
+              virtualActors: Array.isArray(frame.virtualActors) ? frame.virtualActors : c.virtualActors,
+              coordination: frame.coordination
+                ? {
+                    ...frame.coordination,
+                    members: Array.isArray(frame.coordination.members)
+                      ? frame.coordination.members
+                      : [],
+                  }
+                : c.coordination,
+              storeRecords: Array.isArray(frame.storeRecords) ? frame.storeRecords : c.storeRecords,
               gateway: { ...c.gateway, status: 'connected', lastSyncedAt: Date.now(), lastError: undefined },
             };
           }

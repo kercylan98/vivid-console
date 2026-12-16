@@ -49,23 +49,35 @@ export class LiveVividGatewayAdapter implements ClusterGatewayClient {
     }
   }
 
-  async fetchClusterSnapshot(cluster: ManagedCluster): Promise<Partial<ManagedCluster>> {
-    const res = await fetch(`${cleanBase(cluster.gateway.endpointUrl)}/snapshot`, {
-      headers: buildHeaders(cluster.gateway.authToken),
+  async fetchSnapshotByEndpoint(
+    endpointUrl: string,
+    authToken?: string
+  ): Promise<Partial<ManagedCluster>> {
+    const res = await fetch(`${cleanBase(endpointUrl)}/snapshot`, {
+      headers: buildHeaders(authToken),
     });
     if (!res.ok) {
       throw new Error(`Snapshot 请求失败: HTTP ${res.status}`);
     }
     const data = (await res.json()) as GatewaySnapshotResponse;
     return {
-      snapshotRevision: data.snapshotRevision,
-      nodes: data.nodes,
-      virtualActors: data.virtualActors,
-      coordination: data.coordination,
-      storeRecords: data.storeRecords,
-      events: data.events,
-      metricsHistory: data.metricsHistory,
+      snapshotRevision: data.snapshotRevision ?? 0,
+      nodes: Array.isArray(data.nodes) ? data.nodes : [],
+      virtualActors: Array.isArray(data.virtualActors) ? data.virtualActors : [],
+      coordination: data.coordination
+        ? {
+            ...data.coordination,
+            members: Array.isArray(data.coordination.members) ? data.coordination.members : [],
+          }
+        : undefined,
+      storeRecords: Array.isArray(data.storeRecords) ? data.storeRecords : [],
+      events: Array.isArray(data.events) ? data.events : [],
+      metricsHistory: Array.isArray(data.metricsHistory) ? data.metricsHistory : [],
     };
+  }
+
+  async fetchClusterSnapshot(cluster: ManagedCluster): Promise<Partial<ManagedCluster>> {
+    return this.fetchSnapshotByEndpoint(cluster.gateway.endpointUrl, cluster.gateway.authToken);
   }
 
   async drainNode(cluster: ManagedCluster, nodeId: string): Promise<void> {
