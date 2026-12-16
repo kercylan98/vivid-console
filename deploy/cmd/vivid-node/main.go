@@ -18,12 +18,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/gorilla/websocket"
 	"github.com/kercylan98/vivid"
+	"github.com/kercylan98/vivid-console/gateway"
 	"github.com/kercylan98/vivid/pkg/bootstrap"
 	"github.com/kercylan98/vivid/pkg/clusteradmin"
 	"github.com/kercylan98/vivid/pkg/metrics"
-	"vivid-demo-node/gateway"
 )
 
 // --- Typed Vivid Remoting Messages (zero-reflection binary codec) ---
@@ -731,67 +730,6 @@ func (ag *liveAggregator) enrich(base gateway.SnapshotResponse, system vivid.Act
 	return base
 }
 
-func makeWSHandler(observer *gateway.ObserverActor, guard *gateway.WSConnectionGuard) http.HandlerFunc {
-	upgrader := websocket.Upgrader{
-		CheckOrigin: func(*http.Request) bool { return true },
-	}
-	return func(w http.ResponseWriter, r *http.Request) {
-		ip := gateway.ClientIP(r)
-		if guard != nil && !guard.Acquire(ip) {
-			w.Header().Set("Retry-After", "5")
-			http.Error(w, `{"error":"too many concurrent stream connections"}`, http.StatusTooManyRequests)
-			return
-		}
-		if guard != nil {
-			defer guard.Release(ip)
-		}
-
-		conn, err := upgrader.Upgrade(w, r, nil)
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-		conn.SetReadLimit(1024)
-
-		ch := observer.Subscribe()
-		defer observer.Unsubscribe(ch)
-
-		// Drain incoming client pongs so close detection is immediate
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			for {
-				if _, _, err := conn.ReadMessage(); err != nil {
-					return
-				}
-			}
-		}()
-
-		pingTicker := time.NewTicker(25 * time.Second)
-		defer pingTicker.Stop()
-
-		for {
-			select {
-			case <-done:
-				return
-			case frame, ok := <-ch:
-				if !ok {
-					return
-				}
-				_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-				if err := conn.WriteJSON(frame); err != nil {
-					return
-				}
-			case <-pingTicker.C:
-				_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-				if err := conn.WriteJSON(gateway.StreamFrame{Type: "ping", Timestamp: time.Now().UnixMilli()}); err != nil {
-					return
-				}
-			}
-		}
-	}
-}
-
 func main() {
 	clusterName := envOr("VIVID_CLUSTER_NAME", "vivid-primary")
 	nodeName := envOr("VIVID_NODE_NAME", "node-01")
@@ -996,7 +934,7 @@ func main() {
 				}
 				return fmt.Errorf("node %s not found in snapshot", targetNodeID)
 			},
-			StreamUpgrade: makeWSHandler(observer, wsGuard),
+			StreamUpgrade: gateway.NewWebSocketHandler(observer, wsGuard),
 		})
 
 		srv := &http.Server{

@@ -1,0 +1,24 @@
+# Multi-stage build for Vivid Console Web UI + Caddy reverse proxy
+FROM node:22-alpine AS builder
+WORKDIR /app
+
+RUN corepack enable
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
+
+COPY index.html tsconfig.json vite.config.ts ./
+COPY src ./src
+
+ARG VITE_BASE_PATH=/
+ARG VITE_LIVE_CLUSTERS='[{"id":"vivid-primary","name":"vivid-primary","displayName":"vivid-primary","description":"Live Docker Multi-DC Cluster (3 Raft + 2 Workers)","environment":"production","accessMode":"readonly","endpointUrl":"/api/vivid/api/v1","pollIntervalMs":5000},{"id":"vivid-edge","name":"vivid-edge","displayName":"vivid-edge","description":"Live Edge Multi-Region Cluster (dc-ap / dc-eu)","environment":"staging","accessMode":"readonly","endpointUrl":"/api/vivid-edge/api/v1","pollIntervalMs":5000}]'
+
+ENV VITE_BASE_PATH=${VITE_BASE_PATH}
+ENV VITE_LIVE_CLUSTERS=${VITE_LIVE_CLUSTERS}
+
+RUN pnpm build
+
+FROM caddy:2-alpine
+COPY --from=builder /app/dist /srv/console
+COPY deploy/Caddyfile.local /etc/caddy/Caddyfile
+EXPOSE 8080

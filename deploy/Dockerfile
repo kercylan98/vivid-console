@@ -5,13 +5,12 @@ ENV GOTOOLCHAIN=auto
 
 RUN apk add --no-cache git ca-certificates
 
+COPY go.mod go.sum* ./
 COPY gateway ./gateway
-COPY deploy/cmd ./cmd
+COPY deploy/cmd ./deploy/cmd
 
-RUN go mod init vivid-demo-node && \
-    go get github.com/kercylan98/vivid@dev github.com/gorilla/websocket@v1.5.3 && \
-    go mod tidy && \
-    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/vivid-node ./cmd/vivid-node
+RUN go mod tidy && \
+    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/vivid-node ./deploy/cmd/vivid-node
 
 FROM alpine:3.21
 RUN apk add --no-cache ca-certificates tzdata && mkdir -p /data

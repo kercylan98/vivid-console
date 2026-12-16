@@ -29,6 +29,19 @@ Vivid Console 通过开放、解耦的 **HTTP + WebSocket JSON 协议** 对接�
 }
 ```
 
+### `GET /api/v1/auth/me`
+校验当前请求携带的 `Authorization: Bearer <token>`（或未登录访客状态），供控制台登录弹窗完成真实服务端鉴权。携带无效 Token 时返回 `401 Unauthorized`。
+
+```json
+{
+  "authenticated": true,
+  "username": "kercylan",
+  "role": "super_admin",
+  "accessMode": "admin",
+  "clusterScopes": ["*"]
+}
+```
+
 ### `GET /api/v1/snapshot`
 返回完整集群基线快照，供控制台初始化或断线重连后校准状态。
 

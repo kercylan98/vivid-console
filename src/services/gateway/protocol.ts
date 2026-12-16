@@ -84,6 +84,10 @@ export type GatewayStreamFrame =
 export function deriveWsUrlFromHttp(httpUrl: string): string {
   const trimmed = httpUrl.trim().replace(/\/$/, '');
   if (!trimmed) return '';
-  const wsBase = trimmed.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://');
+  const absolute =
+    trimmed.startsWith('/') && typeof window !== 'undefined'
+      ? `${window.location.origin}${trimmed}`
+      : trimmed;
+  const wsBase = absolute.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://');
   return wsBase.endsWith('/stream') ? wsBase : `${wsBase}/stream`;
 }

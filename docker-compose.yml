@@ -1,0 +1,35 @@
+# One-Command Full-Stack Vivid Console Deployment
+# Launches:
+#   - Official Vivid Console Web UI + Caddy Reverse Proxy -> http://localhost:8080
+#   - 2 Real Isolated Multi-DC Vivid Go Clusters (8 nodes total):
+#       * vivid-primary (5 nodes: dc-east, dc-west, dc-south)
+#       * vivid-edge    (3 nodes: dc-ap, dc-eu)
+#
+# Quick Start:
+#   docker compose up -d --build
+#
+# Enable Admin Operations (Token-Authenticated):
+#   VIVID_GATEWAY_MODE=admin VIVID_GATEWAY_ADMIN_TOKEN="vvd_adm_change_me" docker compose up -d --build
+
+include:
+  - deploy/docker-compose.yml
+
+services:
+  console:
+    image: vivid-console-ui:dev
+    container_name: vivid-console-web
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.console
+    restart: unless-stopped
+    mem_limit: 64m
+    cpus: "0.25"
+    pids_limit: 64
+    depends_on:
+      - coord-east-01
+      - edge-ap-01
+    ports:
+      - "${CONSOLE_PORT:-8080}:8080"
+    networks:
+      - c1_mesh
+      - c2_mesh
