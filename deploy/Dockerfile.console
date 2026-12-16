@@ -20,5 +20,5 @@ RUN pnpm build
 
 FROM caddy:2-alpine
 COPY --from=builder /app/dist /srv/console
-COPY deploy/Caddyfile.local /etc/caddy/Caddyfile
+COPY deploy/Caddyfile.console /etc/caddy/Caddyfile
 EXPOSE 8080

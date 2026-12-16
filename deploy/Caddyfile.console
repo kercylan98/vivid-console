@@ -1,0 +1,23 @@
+:8080 {
+	encode zstd gzip
+
+	handle_path /api/vivid/* {
+		request_body {
+			max_size 16KB
+		}
+		reverse_proxy coord-east-01:9443
+	}
+
+	handle_path /api/vivid-edge/* {
+		request_body {
+			max_size 16KB
+		}
+		reverse_proxy edge-ap-01:9443
+	}
+
+	handle {
+		root * /srv/console
+		try_files {path} /index.html
+		file_server
+	}
+}

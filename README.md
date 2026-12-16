@@ -34,7 +34,7 @@ Official multi-cluster management console and Go Admin Gateway backend for the [
 │   ├── cmd/vivid-node/     # Full reference Vivid node + embedded Console Gateway binary
 │   ├── Dockerfile          # Multi-stage Go 1.27+ Vivid node + gateway image
 │   ├── Dockerfile.console  # Multi-stage Vite frontend + Caddy reverse proxy image
-│   ├── Caddyfile.local     # Local/self-hosted Caddy reverse proxy for UI + gateways
+│   ├── Caddyfile.console   # Self-hosted Caddy reverse proxy for UI + gateways
 │   └── docker-compose.yml  # Pure backend stack: 2 isolated Vivid clusters (8 Go containers)
 └── src/                    # Modular React 19 + TypeScript + Vite 6 + Tailwind v4 frontend
 ```
