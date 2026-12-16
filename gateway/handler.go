@@ -26,13 +26,19 @@ type Config struct {
 	AuthToken string
 	// Tokens maps Bearer token strings to RBAC Principals (Role + ClusterScopes).
 	Tokens map[string]Principal
+	// AllowAnonymousRead permits unauthenticated read-only viewer access even when Tokens are configured.
+	AllowAnonymousRead bool
 	// AllowOrigin configures Access-Control-Allow-Origin (defaults to "*").
 	AllowOrigin string
+	// RateLimiter optional per-IP HTTP rate limiter (defaults to 12 req/s, burst 24).
+	RateLimiter *IPRateLimiter
 	// RemoteDrain forwards drain commands to non-local nodes (e.g. via @console-agent Ask).
 	RemoteDrain func(ctx context.Context, nodeID string) error
 	// SnapshotEnricher augments the base observer snapshot with aggregated per-node metrics,
 	// Virtual Actor ownerships (LookupOwnership), tracked KV records, and metrics history.
 	SnapshotEnricher func(base SnapshotResponse) SnapshotResponse
+	// CachedSnapshot optional pre-serialized snapshot JSON bytes served in O(1) without touching Raft.
+	CachedSnapshot func() ([]byte, bool)
 	// OnStoreMutated optional hook notified when a key is created/updated/deleted via HTTP.
 	OnStoreMutated func(namespace, key string, deleted bool)
 	// StreamUpgrade optional WebSocket /stream handler (plug in coder/websocket or gorilla/websocket).
@@ -51,6 +57,9 @@ func NewHandler(cfg Config) *Handler {
 	}
 	if cfg.AllowOrigin == "" {
 		cfg.AllowOrigin = "*"
+	}
+	if cfg.RateLimiter == nil {
+		cfg.RateLimiter = NewIPRateLimiter(12, 24, 2048)
 	}
 
 	h := &Handler{
@@ -72,6 +81,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !h.cfg.RateLimiter.Allow(ClientIP(r)) {
+		w.Header().Set("Retry-After", "1")
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate limit exceeded"})
+		return
+	}
+
 	if !h.authorize(r) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 		return
@@ -82,6 +97,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) registerRoutes() {
 	h.mux.HandleFunc("GET /api/v1/health", h.handleHealth)
+	h.mux.HandleFunc("GET /api/v1/auth/me", h.handleAuthMe)
 	h.mux.HandleFunc("GET /api/v1/snapshot", h.requirePermission(PermClusterRead, h.handleSnapshot))
 	h.mux.HandleFunc("POST /api/v1/nodes/{id}/drain", h.requirePermission(PermNodeDrain, h.handleDrainNode))
 	h.mux.HandleFunc("POST /api/v1/virtual-actors/{kind}/{name}/revoke", h.requirePermission(PermActorRevoke, h.handleRevokeOwnership))
@@ -94,37 +110,54 @@ func (h *Handler) registerRoutes() {
 	}
 }
 
-func (h *Handler) resolvePrincipal(r *http.Request) (Principal, bool) {
-	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+func (h *Handler) resolvePrincipal(r *http.Request) (Principal, bool, bool) {
+	authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
+	token := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
+	if token == authHeader {
+		token = ""
+	}
 	if token == "" {
-		token = r.URL.Query().Get("token")
+		token = strings.TrimSpace(r.URL.Query().Get("token"))
 	}
 
 	if len(h.cfg.Tokens) > 0 {
-		p, ok := h.cfg.Tokens[token]
-		return p, ok
+		if token != "" {
+			p, ok := h.cfg.Tokens[token]
+			return p, ok, ok
+		}
+		if h.cfg.AllowAnonymousRead {
+			return Principal{Username: "guest", Role: RoleViewer, ClusterScopes: []string{"*"}}, true, false
+		}
+		return Principal{}, false, false
 	}
 
 	if h.cfg.AuthToken == "" {
+		if token != "" {
+			// Explicitly supplied token cannot be verified when gateway has no token configured.
+			return Principal{}, false, false
+		}
 		role := RoleViewer
 		if h.cfg.AccessMode == AccessModeAdmin {
 			role = RoleSuperAdmin
 		}
-		return Principal{Username: "anonymous", Role: role, ClusterScopes: []string{"*"}}, true
+		return Principal{Username: "guest", Role: role, ClusterScopes: []string{"*"}}, true, false
 	}
 
+	if token == "" && h.cfg.AllowAnonymousRead {
+		return Principal{Username: "guest", Role: RoleViewer, ClusterScopes: []string{"*"}}, true, false
+	}
 	if token != h.cfg.AuthToken {
-		return Principal{}, false
+		return Principal{}, false, false
 	}
 	role := RoleViewer
 	if h.cfg.AccessMode == AccessModeAdmin {
 		role = RoleSuperAdmin
 	}
-	return Principal{Username: "admin-token", Role: role, ClusterScopes: []string{"*"}}, true
+	return Principal{Username: "admin-token", Role: role, ClusterScopes: []string{"*"}}, true, true
 }
 
 func (h *Handler) authorize(r *http.Request) bool {
-	_, ok := h.resolvePrincipal(r)
+	_, ok, _ := h.resolvePrincipal(r)
 	return ok
 }
 
@@ -134,7 +167,7 @@ func (h *Handler) requirePermission(perm Permission, next http.HandlerFunc) http
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "gateway is configured in readonly mode"})
 			return
 		}
-		p, ok := h.resolvePrincipal(r)
+		p, ok, _ := h.resolvePrincipal(r)
 		if !ok || !p.Allows(perm, h.cfg.ClusterName) {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "insufficient RBAC permission: " + string(perm)})
 			return
@@ -143,7 +176,27 @@ func (h *Handler) requirePermission(perm Permission, next http.HandlerFunc) http
 	}
 }
 
+func (h *Handler) handleAuthMe(w http.ResponseWriter, r *http.Request) {
+	p, ok, authed := h.resolvePrincipal(r)
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		return
+	}
+	effectiveMode := AccessModeReadOnly
+	if h.cfg.AccessMode == AccessModeAdmin && p.Allows(PermNodeDrain, h.cfg.ClusterName) {
+		effectiveMode = AccessModeAdmin
+	}
+	writeJSON(w, http.StatusOK, AuthMeResponse{
+		Authenticated: authed,
+		Username:      p.Username,
+		Role:          p.Role,
+		AccessMode:    effectiveMode,
+		ClusterScopes: p.ClusterScopes,
+	})
+}
+
 func (h *Handler) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Cache-Control", "public, max-age=1")
 	localID, rev, _, _ := h.cfg.Observer.LatestState()
 	writeJSON(w, http.StatusOK, HealthResponse{
 		Protocol:    ProtocolVersion,
@@ -156,6 +209,16 @@ func (h *Handler) handleHealth(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (h *Handler) handleSnapshot(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Cache-Control", "public, max-age=1")
+	if h.cfg.CachedSnapshot != nil {
+		if raw, ok := h.cfg.CachedSnapshot(); ok && len(raw) > 0 {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(raw)
+			return
+		}
+	}
+
 	_, rev, nodes, events := h.cfg.Observer.LatestState()
 	coord := ReadCoordination(h.cfg.Admin)
 

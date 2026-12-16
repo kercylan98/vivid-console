@@ -21,6 +21,14 @@ type HealthResponse struct {
 	UptimeSec   int64      `json:"uptimeSec"`
 }
 
+type AuthMeResponse struct {
+	Authenticated bool       `json:"authenticated"`
+	Username      string     `json:"username"`
+	Role          Role       `json:"role"`
+	AccessMode    AccessMode `json:"accessMode"`
+	ClusterScopes []string   `json:"clusterScopes"`
+}
+
 type SnapshotResponse struct {
 	Protocol         string             `json:"protocol"`
 	ClusterName      string             `json:"clusterName"`

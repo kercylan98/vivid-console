@@ -63,6 +63,14 @@ x-vivid-image: &vivid-image
     dockerfile: deploy/Dockerfile
   restart: unless-stopped
   mem_limit: 96m
+  memswap_limit: 96m
+  cpus: "0.25"
+  pids_limit: 128
+  logging:
+    driver: json-file
+    options:
+      max-size: "5m"
+      max-file: "2"
 
 services:
   # ================= CLUSTER 1: vivid-primary (5 nodes, 3 DCs) =================

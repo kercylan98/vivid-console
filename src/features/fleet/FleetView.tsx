@@ -16,11 +16,13 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { MetricChip } from '@/components/ui/MetricChip';
 import { Panel } from '@/components/ui/Panel';
 import { SearchInput } from '@/components/ui/SearchInput';
+import { useAuth } from '@/store/auth-store';
 import { useConsole } from '@/store/console-store';
 import type { ManagedCluster } from '@/types/console';
 import { formatCompactNumber } from '@/utils/format';
 
 export function FleetView() {
+  const { can } = useAuth();
   const {
     clusters,
     activeClusterId,
@@ -29,6 +31,7 @@ export function FleetView() {
     setAddClusterOpen,
     removeCluster,
   } = useConsole();
+  const canManageClusters = can('cluster:manage');
 
   const [query, setQuery] = useState('');
   const [envFilter, setEnvFilter] = useState<'all' | ManagedCluster['environment']>('all');
@@ -105,6 +108,8 @@ export function FleetView() {
             <Button
               variant="primary"
               size="sm"
+              disabled={!canManageClusters}
+              title={canManageClusters ? '接入一个新的 Vivid Admin Gateway' : '仅管理员或运维角色可变更受管集群列表'}
               icon={<Plus className="h-3.5 w-3.5" />}
               onClick={() => setAddClusterOpen(true)}
             >

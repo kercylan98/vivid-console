@@ -13,6 +13,8 @@ import {
   createInitialUsers,
   evaluatePermission,
 } from '@/config/rbac';
+import { liveGatewayAdapter } from '@/services/gateway/live-adapter';
+import { hasConfiguredLiveClusters } from '@/services/gateway/live-presets';
 import type {
   ApiAccessToken,
   AuditLogEntry,
@@ -27,6 +29,18 @@ const STORAGE_USERS = 'vivid_console.rbac_users.v1';
 const STORAGE_TOKENS = 'vivid_console.rbac_tokens.v1';
 const STORAGE_AUDITS = 'vivid_console.rbac_audits.v1';
 const STORAGE_CURRENT_USER = 'vivid_console.rbac_current_user.v1';
+
+const GUEST_VIEWER_USER: ConsoleUser = {
+  id: 'usr-guest-viewer',
+  username: 'guest',
+  displayName: '公开访客',
+  email: 'readonly@vivid',
+  role: 'viewer',
+  status: 'active',
+  clusterScopes: ['*'],
+  createdAt: Date.now(),
+  lastLoginAt: Date.now(),
+};
 
 function loadJson<T>(key: string, fallback: () => T): T {
   try {
@@ -43,11 +57,20 @@ interface AuthContextValue {
   tokens: ApiAccessToken[];
   auditLogs: AuditLogEntry[];
   currentUser: ConsoleUser;
+  isLiveAuthMode: boolean;
+  isAuthenticated: boolean;
+  gatewayToken: string | null;
+  gatewayAccessMode: 'admin' | 'readonly';
   loginModalOpen: boolean;
   setLoginModalOpen: (open: boolean) => void;
   can: (permission: Permission, clusterName?: string) => boolean;
   switchUser: (userId: string) => void;
   signInByUsername: (username: string) => { ok: boolean; error?: string };
+  signInWithGatewayToken: (
+    endpointUrl: string,
+    token: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  signOut: () => void;
   createUser: (input: CreateUserInput) => { ok: boolean; error?: string };
   updateUserRole: (userId: string, role: UserRole) => void;
   updateUserScopes: (userId: string, scopes: string[]) => void;
@@ -61,30 +84,41 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const isLiveAuthMode = hasConfiguredLiveClusters();
+
   const [users, setUsers] = useState<ConsoleUser[]>(() =>
-    loadJson(STORAGE_USERS, createInitialUsers)
+    isLiveAuthMode ? [] : loadJson(STORAGE_USERS, createInitialUsers)
   );
   const [tokens, setTokens] = useState<ApiAccessToken[]>(() =>
-    loadJson(STORAGE_TOKENS, createInitialTokens)
+    isLiveAuthMode ? [] : loadJson(STORAGE_TOKENS, createInitialTokens)
   );
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() =>
-    loadJson(STORAGE_AUDITS, createInitialAuditLogs)
+    isLiveAuthMode ? [] : loadJson(STORAGE_AUDITS, createInitialAuditLogs)
   );
   const [currentUserId, setCurrentUserId] = useState<string>(() => {
+    if (isLiveAuthMode) return GUEST_VIEWER_USER.id;
     try {
       return window.localStorage.getItem(STORAGE_CURRENT_USER) || 'usr-admin-01';
     } catch {
       return 'usr-admin-01';
     }
   });
+  const [verifiedLiveUser, setVerifiedLiveUser] = useState<ConsoleUser | null>(null);
+  const [gatewayToken, setGatewayToken] = useState<string | null>(null);
+  const [gatewayAccessMode, setGatewayAccessMode] = useState<'admin' | 'readonly'>('readonly');
   const [loginModalOpen, setLoginModalOpen] = useState(false);
 
-  const currentUser = useMemo(
-    () => users.find((u) => u.id === currentUserId) ?? users[0],
-    [users, currentUserId]
-  );
+  const currentUser = useMemo(() => {
+    if (isLiveAuthMode) {
+      return verifiedLiveUser ?? GUEST_VIEWER_USER;
+    }
+    return users.find((u) => u.id === currentUserId) ?? users[0] ?? GUEST_VIEWER_USER;
+  }, [isLiveAuthMode, verifiedLiveUser, users, currentUserId]);
+
+  const isAuthenticated = isLiveAuthMode ? verifiedLiveUser !== null : true;
 
   useEffect(() => {
+    if (isLiveAuthMode) return;
     try {
       window.localStorage.setItem(STORAGE_USERS, JSON.stringify(users));
       window.localStorage.setItem(STORAGE_TOKENS, JSON.stringify(tokens));
@@ -93,7 +127,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // ignore quota errors
     }
-  }, [users, tokens, auditLogs, currentUser.id]);
+  }, [isLiveAuthMode, users, tokens, auditLogs, currentUser.id]);
 
   const recordAudit = useCallback(
     (action: string, target: string, result: 'allowed' | 'denied', detail: string) => {
@@ -145,6 +179,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signInByUsername = useCallback(
     (username: string): { ok: boolean; error?: string } => {
+      if (isLiveAuthMode) {
+        return { ok: false, error: '实时网关部署仅支持通过 Bearer Token 完成服务端鉴权登录' };
+      }
       const clean = username.trim().toLowerCase();
       const found = users.find((u) => u.username.toLowerCase() === clean);
       if (!found) {
@@ -156,8 +193,57 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       switchUser(found.id);
       return { ok: true };
     },
-    [users, switchUser]
+    [isLiveAuthMode, users, switchUser]
   );
+
+  const signInWithGatewayToken = useCallback(
+    async (endpointUrl: string, token: string): Promise<{ ok: boolean; error?: string }> => {
+      const res = await liveGatewayAdapter.verifyToken(endpointUrl, token);
+      if (!res.ok || !res.profile) {
+        recordAudit('auth.login', endpointUrl, 'denied', res.error ?? 'Bearer Token 校验失败');
+        return { ok: false, error: res.error ?? '网关认证失败' };
+      }
+      const now = Date.now();
+      const verified: ConsoleUser = {
+        id: `usr-gw-${res.profile.username}`,
+        username: res.profile.username,
+        displayName: res.profile.username,
+        email: `${res.profile.username}@gateway`,
+        role: res.profile.role,
+        status: 'active',
+        clusterScopes:
+          res.profile.clusterScopes && res.profile.clusterScopes.length > 0
+            ? res.profile.clusterScopes
+            : ['*'],
+        createdAt: now,
+        lastLoginAt: now,
+      };
+      setVerifiedLiveUser(verified);
+      setGatewayToken(token.trim());
+      setGatewayAccessMode(res.profile.accessMode);
+      setAuditLogs((prev) => [
+        {
+          id: `aud-${now.toString(36)}`,
+          timestamp: now,
+          actorUsername: verified.username,
+          actorRole: verified.role,
+          action: 'auth.gateway_login',
+          target: endpointUrl,
+          result: 'allowed' as const,
+          detail: `通过网关 Bearer Token 验签登录 (${verified.role}, mode=${res.profile!.accessMode})`,
+        },
+        ...prev,
+      ].slice(0, 120));
+      return { ok: true };
+    },
+    [recordAudit]
+  );
+
+  const signOut = useCallback(() => {
+    setVerifiedLiveUser(null);
+    setGatewayToken(null);
+    setGatewayAccessMode('readonly');
+  }, []);
 
   const createUser = useCallback(
     (input: CreateUserInput): { ok: boolean; error?: string } => {
@@ -302,11 +388,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       tokens,
       auditLogs,
       currentUser,
+      isLiveAuthMode,
+      isAuthenticated,
+      gatewayToken,
+      gatewayAccessMode,
       loginModalOpen,
       setLoginModalOpen,
       can,
       switchUser,
       signInByUsername,
+      signInWithGatewayToken,
+      signOut,
       createUser,
       updateUserRole,
       updateUserScopes,
@@ -321,10 +413,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       tokens,
       auditLogs,
       currentUser,
+      isLiveAuthMode,
+      isAuthenticated,
+      gatewayToken,
+      gatewayAccessMode,
       loginModalOpen,
       can,
       switchUser,
       signInByUsername,
+      signInWithGatewayToken,
+      signOut,
       createUser,
       updateUserRole,
       updateUserScopes,

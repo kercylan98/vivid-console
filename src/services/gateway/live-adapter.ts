@@ -1,7 +1,11 @@
 import type { ClusterStoreRecord } from '@/types/coordination';
 import type { ManagedCluster } from '@/types/console';
 import type { ClusterGatewayClient } from './client';
-import type { GatewayHealthResponse, GatewaySnapshotResponse } from './protocol';
+import type {
+  GatewayAuthMeResponse,
+  GatewayHealthResponse,
+  GatewaySnapshotResponse,
+} from './protocol';
 
 function buildHeaders(authToken?: string, json = false): HeadersInit {
   const headers: Record<string, string> = { Accept: 'application/json' };
@@ -45,6 +49,47 @@ export class LiveVividGatewayAdapter implements ClusterGatewayClient {
             ? '连接超时 (5s)'
             : err.message
           : '无法连接到网关';
+      return { ok: false, error: message };
+    }
+  }
+
+  async verifyToken(
+    endpointUrl: string,
+    authToken: string
+  ): Promise<{ ok: boolean; profile?: GatewayAuthMeResponse; error?: string }> {
+    const cleanToken = authToken.trim();
+    if (!cleanToken) {
+      return { ok: false, error: '请输入管理员 Bearer Token' };
+    }
+    try {
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 5000);
+      const res = await fetch(`${cleanBase(endpointUrl)}/auth/me`, {
+        headers: buildHeaders(cleanToken),
+        signal: controller.signal,
+      });
+      window.clearTimeout(timeout);
+      if (res.status === 401 || res.status === 403) {
+        return {
+          ok: false,
+          error: '网关认证失败：Bearer Token 无效或当前公开网关已锁定为只读模式',
+        };
+      }
+      if (!res.ok) {
+        return { ok: false, error: `网关验证失败: HTTP ${res.status}` };
+      }
+      const profile = (await res.json()) as GatewayAuthMeResponse;
+      if (!profile.authenticated) {
+        return { ok: false, error: '该令牌未通过网关身份校验' };
+      }
+      return { ok: true, profile };
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.name === 'AbortError'
+            ? '网关验证超时 (5s)'
+            : err.message
+          : '无法连接到网关验证端点';
       return { ok: false, error: message };
     }
   }

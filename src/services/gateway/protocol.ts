@@ -18,6 +18,14 @@ export interface GatewayHealthResponse {
   uptimeSec: number;
 }
 
+export interface GatewayAuthMeResponse {
+  authenticated: boolean;
+  username: string;
+  role: 'super_admin' | 'operator' | 'viewer';
+  accessMode: 'admin' | 'readonly';
+  clusterScopes: string[];
+}
+
 export interface GatewaySnapshotResponse {
   protocol: string;
   clusterName: string;

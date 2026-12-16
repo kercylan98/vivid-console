@@ -316,7 +316,14 @@ function buildClusterFromInput(input: NewClusterInput, explicitId?: string): Man
 const ConsoleContext = createContext<ConsoleContextValue | null>(null);
 
 export function ConsoleProvider({ children }: { children: ReactNode }) {
-  const { can, recordAudit } = useAuth();
+  const {
+    can,
+    recordAudit,
+    isLiveAuthMode,
+    isAuthenticated,
+    gatewayToken,
+    gatewayAccessMode,
+  } = useAuth();
   const builtInIds = useMemo(
     () =>
       new Set(
@@ -657,6 +664,24 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     };
   }, [activeCluster.id, activeMode, activeEndpoint, activeWsUrl, activeToken, activePollMs]);
 
+  // Sync server-verified Gateway Bearer token & accessMode onto built-in live clusters
+  useEffect(() => {
+    if (!isLiveAuthMode) return;
+    setClusters((prev) =>
+      prev.map((c) => {
+        if (!builtInIds.has(c.id)) return c;
+        return {
+          ...c,
+          gateway: {
+            ...c.gateway,
+            authToken: gatewayToken ?? undefined,
+            accessMode: isAuthenticated && gatewayAccessMode === 'admin' ? 'admin' : 'readonly',
+          },
+        };
+      })
+    );
+  }, [isLiveAuthMode, isAuthenticated, gatewayToken, gatewayAccessMode, builtInIds]);
+
   const isReadOnly =
     activeCluster.gateway.accessMode === 'readonly' ||
     !can('node:drain', activeCluster.name);
@@ -679,11 +704,12 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const toggleAccessMode = useCallback(() => {
+    if (isLiveAuthMode && !isAuthenticated) return;
     updateActive((c) => {
       const nextMode: ClusterAccessMode = c.gateway.accessMode === 'admin' ? 'readonly' : 'admin';
       return { ...c, gateway: { ...c.gateway, accessMode: nextMode } };
     });
-  }, [updateActive]);
+  }, [isLiveAuthMode, isAuthenticated, updateActive]);
 
   const togglePaused = useCallback(() => setIsPaused((p) => !p), []);
 

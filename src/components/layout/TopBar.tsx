@@ -1,4 +1,4 @@
-import { Eye, Moon, Plus, RotateCcw, ShieldCheck, Sun, Wrench } from 'lucide-react';
+import { Eye, Lock, Moon, Plus, RotateCcw, ShieldCheck, Sun, Wrench } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { VividLogo } from '@/components/ui/VividLogo';
@@ -8,7 +8,7 @@ import { ClusterSwitcher } from './ClusterSwitcher';
 import { UserMenu } from './UserMenu';
 
 export function TopBar() {
-  const { can } = useAuth();
+  const { can, isLiveAuthMode, isAuthenticated } = useAuth();
   const {
     activeCluster,
     theme,
@@ -22,6 +22,7 @@ export function TopBar() {
   const isLive = activeCluster.gateway.mode === 'live';
   const liveStatus = activeCluster.gateway.status;
   const canManageClusters = can('cluster:manage', activeCluster.name);
+  const canToggleAccess = !isLive || (isAuthenticated && can('node:drain', activeCluster.name));
 
   return (
     <header
@@ -88,24 +89,42 @@ export function TopBar() {
 
       {/* Right actions */}
       <div className="flex items-center gap-1.5">
-        <Button
-          size="xs"
-          variant={isReadOnly ? 'secondary' : 'ghost'}
-          icon={isReadOnly ? <Eye className="h-3.5 w-3.5" /> : <Wrench className="h-3.5 w-3.5" />}
-          onClick={toggleAccessMode}
-          title="切换当前集群的只读观测 / 运维管理权限"
-        >
-          <span className="hidden sm:inline">{isReadOnly ? '只读模式' : '运维模式'}</span>
-        </Button>
-        <Button
-          size="xs"
-          variant="secondary"
-          disabled={!canManageClusters}
-          icon={<Plus className="h-3.5 w-3.5" />}
-          onClick={() => setAddClusterOpen(true)}
-        >
-          <span className="hidden sm:inline">接入集群</span>
-        </Button>
+        {canToggleAccess ? (
+          <Button
+            size="xs"
+            variant={isReadOnly ? 'secondary' : 'ghost'}
+            icon={isReadOnly ? <Eye className="h-3.5 w-3.5" /> : <Wrench className="h-3.5 w-3.5" />}
+            onClick={toggleAccessMode}
+            title="切换当前集群的只读观测 / 运维管理权限"
+          >
+            <span className="hidden sm:inline">{isReadOnly ? '只读模式' : '运维模式'}</span>
+          </Button>
+        ) : (
+          <span
+            className="inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-[11px] font-medium"
+            style={{
+              backgroundColor: 'var(--bg-elevated)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-secondary)',
+            }}
+            title="公开观测网关已由服务端强制只读、限流并启用 O(1) 内存快照缓存"
+          >
+            <Lock className="h-3 w-3" style={{ color: 'var(--brand-gold)' }} />
+            <span className="hidden sm:inline">公开只读</span>
+          </span>
+        )}
+
+        {(!isLiveAuthMode || canManageClusters) && (
+          <Button
+            size="xs"
+            variant="secondary"
+            disabled={!canManageClusters}
+            icon={<Plus className="h-3.5 w-3.5" />}
+            onClick={() => setAddClusterOpen(true)}
+          >
+            <span className="hidden sm:inline">接入集群</span>
+          </Button>
+        )}
 
         {!isLive && (
           <Button

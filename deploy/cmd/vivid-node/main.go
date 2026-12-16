@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"log"
 	"math/rand/v2"
@@ -327,6 +328,16 @@ type liveAggregator struct {
 	trackedKeys   []trackedKVKey
 	peers         map[string]*peerSample
 	metricsHist   []gateway.MetricSampleDTO
+	cachedJSON    []byte
+}
+
+func (ag *liveAggregator) cachedSnapshotJSON() ([]byte, bool) {
+	ag.mu.RLock()
+	defer ag.mu.RUnlock()
+	if len(ag.cachedJSON) == 0 {
+		return nil, false
+	}
+	return ag.cachedJSON, true
 }
 
 func newLiveAggregator(clusterName, agentPath string, seeds []string, coordMembers map[uint64]string, actors []trackedActorSpec, keys []trackedKVKey) *liveAggregator {
@@ -372,7 +383,7 @@ func (ag *liveAggregator) trackKey(ns, key string, deleted bool) {
 }
 
 func (ag *liveAggregator) pollAllPeers(system vivid.ActorSystem, admin *clusteradmin.Client, observer *gateway.ObserverActor) {
-	_, rev, baseNodes, _ := observer.LatestState()
+	_, rev, baseNodes, baseEvents := observer.LatestState()
 	now := time.Now()
 	totalMsgRate := 0
 	totalEnvRate := 0
@@ -575,6 +586,7 @@ func (ag *liveAggregator) pollAllPeers(system vivid.ActorSystem, admin *clustera
 	}
 
 	// Push fresh enriched nodes, coordination, virtual actors & KV records over WS
+	// and refresh the O(1) pre-serialized HTTP snapshot cache so public reads never touch Raft.
 	coord := gateway.ReadCoordination(admin)
 	enriched := ag.enrich(gateway.SnapshotResponse{
 		Protocol:         gateway.ProtocolVersion,
@@ -582,7 +594,13 @@ func (ag *liveAggregator) pollAllPeers(system vivid.ActorSystem, admin *clustera
 		SnapshotRevision: rev,
 		Nodes:            baseNodes,
 		Coordination:     coord,
+		Events:           baseEvents,
 	}, system, admin)
+	if raw, err := json.Marshal(enriched); err == nil {
+		ag.mu.Lock()
+		ag.cachedJSON = raw
+		ag.mu.Unlock()
+	}
 	observer.PublishFrame(gateway.StreamFrame{
 		Type:          "snapshot_patch",
 		Revision:      rev,
@@ -713,16 +731,27 @@ func (ag *liveAggregator) enrich(base gateway.SnapshotResponse, system vivid.Act
 	return base
 }
 
-func makeWSHandler(observer *gateway.ObserverActor) http.HandlerFunc {
+func makeWSHandler(observer *gateway.ObserverActor, guard *gateway.WSConnectionGuard) http.HandlerFunc {
 	upgrader := websocket.Upgrader{
 		CheckOrigin: func(*http.Request) bool { return true },
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
+		ip := gateway.ClientIP(r)
+		if guard != nil && !guard.Acquire(ip) {
+			w.Header().Set("Retry-After", "5")
+			http.Error(w, `{"error":"too many concurrent stream connections"}`, http.StatusTooManyRequests)
+			return
+		}
+		if guard != nil {
+			defer guard.Release(ip)
+		}
+
 		conn, err := upgrader.Upgrade(w, r, nil)
 		if err != nil {
 			return
 		}
 		defer conn.Close()
+		conn.SetReadLimit(1024)
 
 		ch := observer.Subscribe()
 		defer observer.Unsubscribe(ch)
@@ -936,14 +965,19 @@ func main() {
 			}
 		}
 
+		wsGuard := gateway.NewWSConnectionGuard(64, 4)
+
 		handler := gateway.NewHandler(gateway.Config{
-			ClusterName: clusterName,
-			System:      system,
-			Admin:       admin,
-			Observer:    observer,
-			AccessMode:  mode,
-			Tokens:      tokens,
-			AllowOrigin: "*",
+			ClusterName:        clusterName,
+			System:             system,
+			Admin:              admin,
+			Observer:           observer,
+			AccessMode:         mode,
+			Tokens:             tokens,
+			AllowAnonymousRead: true,
+			AllowOrigin:        "*",
+			RateLimiter:        gateway.NewIPRateLimiter(12, 24, 2048),
+			CachedSnapshot:     ag.cachedSnapshotJSON,
 			SnapshotEnricher: func(base gateway.SnapshotResponse) gateway.SnapshotResponse {
 				return ag.enrich(base, system, admin)
 			},
@@ -962,12 +996,19 @@ func main() {
 				}
 				return fmt.Errorf("node %s not found in snapshot", targetNodeID)
 			},
-			StreamUpgrade: makeWSHandler(observer),
+			StreamUpgrade: makeWSHandler(observer, wsGuard),
 		})
 
+		srv := &http.Server{
+			Addr:              gwAddr,
+			Handler:           handler,
+			ReadHeaderTimeout: 5 * time.Second,
+			IdleTimeout:       30 * time.Second,
+			MaxHeaderBytes:    8192,
+		}
 		go func() {
-			log.Printf("[%s] Vivid Console Gateway listening on %s (mode=%s)", clusterName, gwAddr, mode)
-			if err := http.ListenAndServe(gwAddr, handler); err != nil {
+			log.Printf("[%s] Vivid Console Gateway listening on %s (mode=%s, ws_cap=64, snapshot_cache=on)", clusterName, gwAddr, mode)
+			if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 				log.Printf("gateway stopped: %v", err)
 			}
 		}()
