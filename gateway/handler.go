@@ -1,0 +1,353 @@
+package gateway
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/kercylan98/vivid"
+	"github.com/kercylan98/vivid/pkg/clusteradmin"
+)
+
+// Config configures the Vivid Console HTTP Gateway handler.
+type Config struct {
+	ClusterName string
+	System      vivid.ActorSystem
+	Admin       *clusteradmin.Client
+	Observer    *ObserverActor
+
+	// AccessMode controls whether write endpoints (drain, revoke, promote, KV CAS) are allowed.
+	AccessMode AccessMode
+	// AuthToken enables single-token Bearer verification when Tokens map is empty.
+	AuthToken string
+	// Tokens maps Bearer token strings to RBAC Principals (Role + ClusterScopes).
+	Tokens map[string]Principal
+	// AllowOrigin configures Access-Control-Allow-Origin (defaults to "*").
+	AllowOrigin string
+	// RemoteDrain forwards drain commands to non-local nodes (e.g. via @console-agent Ask).
+	RemoteDrain func(ctx context.Context, nodeID string) error
+	// StreamUpgrade optional WebSocket /stream handler (plug in coder/websocket or gorilla/websocket).
+	StreamUpgrade http.HandlerFunc
+}
+
+type Handler struct {
+	cfg       Config
+	startedAt time.Time
+	mux       *http.ServeMux
+}
+
+func NewHandler(cfg Config) *Handler {
+	if cfg.AccessMode == "" {
+		cfg.AccessMode = AccessModeReadOnly
+	}
+	if cfg.AllowOrigin == "" {
+		cfg.AllowOrigin = "*"
+	}
+
+	h := &Handler{
+		cfg:       cfg,
+		startedAt: time.Now(),
+		mux:       http.NewServeMux(),
+	}
+	h.registerRoutes()
+	return h
+}
+
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", h.cfg.AllowOrigin)
+	w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept")
+	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
+	if !h.authorize(r) {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		return
+	}
+
+	h.mux.ServeHTTP(w, r)
+}
+
+func (h *Handler) registerRoutes() {
+	h.mux.HandleFunc("GET /api/v1/health", h.handleHealth)
+	h.mux.HandleFunc("GET /api/v1/snapshot", h.requirePermission(PermClusterRead, h.handleSnapshot))
+	h.mux.HandleFunc("POST /api/v1/nodes/{id}/drain", h.requirePermission(PermNodeDrain, h.handleDrainNode))
+	h.mux.HandleFunc("POST /api/v1/virtual-actors/{kind}/{name}/revoke", h.requirePermission(PermActorRevoke, h.handleRevokeOwnership))
+	h.mux.HandleFunc("POST /api/v1/coordination/promote", h.requirePermission(PermCoordPromote, h.handlePromoteLearner))
+	h.mux.HandleFunc("PUT /api/v1/store/{namespace}/{key}", h.requirePermission(PermStoreWrite, h.handleUpsertStore))
+	h.mux.HandleFunc("DELETE /api/v1/store/{namespace}/{key}", h.requirePermission(PermStoreWrite, h.handleDeleteStore))
+
+	if h.cfg.StreamUpgrade != nil {
+		h.mux.HandleFunc("GET /api/v1/stream", h.cfg.StreamUpgrade)
+	}
+}
+
+func (h *Handler) resolvePrincipal(r *http.Request) (Principal, bool) {
+	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if token == "" {
+		token = r.URL.Query().Get("token")
+	}
+
+	if len(h.cfg.Tokens) > 0 {
+		p, ok := h.cfg.Tokens[token]
+		return p, ok
+	}
+
+	if h.cfg.AuthToken == "" {
+		role := RoleViewer
+		if h.cfg.AccessMode == AccessModeAdmin {
+			role = RoleSuperAdmin
+		}
+		return Principal{Username: "anonymous", Role: role, ClusterScopes: []string{"*"}}, true
+	}
+
+	if token != h.cfg.AuthToken {
+		return Principal{}, false
+	}
+	role := RoleViewer
+	if h.cfg.AccessMode == AccessModeAdmin {
+		role = RoleSuperAdmin
+	}
+	return Principal{Username: "admin-token", Role: role, ClusterScopes: []string{"*"}}, true
+}
+
+func (h *Handler) authorize(r *http.Request) bool {
+	_, ok := h.resolvePrincipal(r)
+	return ok
+}
+
+func (h *Handler) requirePermission(perm Permission, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if h.cfg.AccessMode == AccessModeReadOnly && perm != PermClusterRead && perm != PermStoreRead {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "gateway is configured in readonly mode"})
+			return
+		}
+		p, ok := h.resolvePrincipal(r)
+		if !ok || !p.Allows(perm, h.cfg.ClusterName) {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "insufficient RBAC permission: " + string(perm)})
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (h *Handler) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	localID, rev, _, _ := h.cfg.Observer.LatestState()
+	writeJSON(w, http.StatusOK, HealthResponse{
+		Protocol:    ProtocolVersion,
+		ClusterName: h.cfg.ClusterName,
+		AccessMode:  h.cfg.AccessMode,
+		LocalNodeID: localID,
+		Revision:    rev,
+		UptimeSec:   int64(time.Since(h.startedAt).Seconds()),
+	})
+}
+
+func (h *Handler) handleSnapshot(w http.ResponseWriter, _ *http.Request) {
+	_, rev, nodes, events := h.cfg.Observer.LatestState()
+	coord := h.readCoordinationDTO()
+
+	writeJSON(w, http.StatusOK, SnapshotResponse{
+		Protocol:         ProtocolVersion,
+		ClusterName:      h.cfg.ClusterName,
+		SnapshotRevision: rev,
+		Nodes:            nodes,
+		VirtualActors:    []VirtualActorDTO{},
+		Coordination:     coord,
+		StoreRecords:     []StoreRecordDTO{},
+		Events:           events,
+		MetricsHistory:   []MetricSampleDTO{},
+	})
+}
+
+func (h *Handler) readCoordinationDTO() CoordinationDTO {
+	if h.cfg.Admin == nil {
+		return CoordinationDTO{Members: []CoordinationMemberDTO{}}
+	}
+	status, err := h.cfg.Admin.Status(2 * time.Second).Result()
+	if err != nil {
+		return CoordinationDTO{Members: []CoordinationMemberDTO{}}
+	}
+	cfg, cfgErr := h.cfg.Admin.Configuration(2 * time.Second).Result()
+	members := make([]CoordinationMemberDTO, 0)
+	if cfgErr == nil {
+		for _, id := range cfg.Stable.Voters {
+			role := "FOLLOWER"
+			if id == status.Leader {
+				role = "LEADER"
+			}
+			members = append(members, CoordinationMemberDTO{
+				NodeID:     id,
+				Role:       role,
+				IsVoter:    true,
+				MatchIndex: status.Commit,
+				Online:     true,
+			})
+		}
+		for _, id := range cfg.Stable.Learners {
+			members = append(members, CoordinationMemberDTO{
+				NodeID:     id,
+				Role:       "LEARNER",
+				IsVoter:    false,
+				MatchIndex: status.Applied,
+				Online:     true,
+			})
+		}
+	}
+
+	return CoordinationDTO{
+		Enabled:              true,
+		Term:                 status.Term,
+		LeaderNodeID:         status.Leader,
+		CommitIndex:          status.Commit,
+		AppliedIndex:         status.Applied,
+		ConfigurationVersion: status.ConfigurationVersion,
+		Joint:                status.Joint,
+		QuorumHealthy:        status.Leader != 0 && !status.Removed,
+		HeartbeatIntervalMs:  100,
+		ElectionMinMs:        1000,
+		ElectionMaxMs:        2000,
+		Members:              members,
+	}
+}
+
+func (h *Handler) handleDrainNode(w http.ResponseWriter, r *http.Request) {
+	targetID := r.PathValue("id")
+	localID, _, _, _ := h.cfg.Observer.LatestState()
+
+	if targetID == localID {
+		if err := h.cfg.Admin.DrainVirtualActors(10 * time.Second); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "drained"})
+		return
+	}
+
+	if h.cfg.RemoteDrain == nil {
+		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "remote drain hook not configured"})
+		return
+	}
+	if err := h.cfg.RemoteDrain(r.Context(), targetID); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "drain_dispatched"})
+}
+
+func (h *Handler) handleRevokeOwnership(w http.ResponseWriter, r *http.Request) {
+	kind := r.PathValue("kind")
+	name := r.PathValue("name")
+	ownership, err := h.cfg.Admin.LookupOwnership(kind, name, 3*time.Second).Result()
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	if !ownership.Exists {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "ownership does not exist"})
+		return
+	}
+	ok, err := h.cfg.Admin.RevokeOwnership(ownership, 3*time.Second).Result()
+	if err != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"revoked": ok})
+}
+
+func (h *Handler) handlePromoteLearner(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		NodeID uint64 `json:"nodeId"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.NodeID == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid nodeId"})
+		return
+	}
+	cfg, err := h.cfg.Admin.Configuration(2 * time.Second).Result()
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	voters := slices.Clone(cfg.Stable.Voters)
+	if !slices.Contains(voters, body.NodeID) {
+		voters = append(voters, body.NodeID)
+	}
+	learners := make([]uint64, 0, len(cfg.Stable.Learners))
+	for _, id := range cfg.Stable.Learners {
+		if id != body.NodeID {
+			learners = append(learners, id)
+		}
+	}
+	res, err := h.cfg.Admin.ChangeMembers(vivid.CoordinationConfigurationChange{
+		ExpectedVersion: cfg.Stable.Version,
+		Voters:          voters,
+		Learners:        learners,
+		Timeout:         5 * time.Second,
+	}).Result()
+	if err != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]uint64{"version": res.Version})
+}
+
+func (h *Handler) handleUpsertStore(w http.ResponseWriter, r *http.Request) {
+	ns := r.PathValue("namespace")
+	key := r.PathValue("key")
+	var body struct {
+		Value            string `json:"value"`
+		ExpectedRevision uint64 `json:"expectedRevision"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	store := h.cfg.System.Cluster().Store(ns)
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+
+	var (
+		rev uint64
+		err error
+	)
+	if body.ExpectedRevision == 0 {
+		rev, err = store.Create(ctx, key, []byte(body.Value))
+	} else {
+		rev, err = store.CompareAndSwap(ctx, key, body.ExpectedRevision, []byte(body.Value))
+	}
+	if err != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]uint64{"revision": rev})
+}
+
+func (h *Handler) handleDeleteStore(w http.ResponseWriter, r *http.Request) {
+	ns := r.PathValue("namespace")
+	key := r.PathValue("key")
+	rev, err := strconv.ParseUint(r.URL.Query().Get("revision"), 10, 64)
+	if err != nil || rev == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "valid nonzero revision required"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	if err := h.cfg.System.Cluster().Store(ns).Delete(ctx, key, rev); err != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}

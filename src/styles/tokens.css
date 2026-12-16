@@ -1,0 +1,84 @@
+@import "tailwindcss";
+
+:root {
+  --font-sans: 'Plus Jakarta Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Light Mode: Warm Precision Stone & Deep Burnished Gold */
+  --bg-canvas: #f5f4f0;
+  --bg-surface: #ffffff;
+  --bg-elevated: #efede8;
+  --bg-subtle: #e7e4dc;
+  --bg-overlay: rgba(255, 255, 255, 0.92);
+
+  --border-subtle: #e2dfd7;
+  --border-strong: #cbc6b8;
+  --border-brand: rgba(166, 124, 0, 0.34);
+
+  --text-primary: #141417;
+  --text-secondary: #4b4a52;
+  --text-muted: #76747e;
+
+  --brand-gold: #9a7209;
+  --brand-gold-soft: #b8860b;
+  --on-brand-gold: #ffffff;
+  --brand-gold-subtle: rgba(154, 114, 9, 0.10);
+  --brand-gold-ring: rgba(154, 114, 9, 0.35);
+
+  --status-up: #059669;
+  --status-up-bg: rgba(5, 150, 105, 0.11);
+  --status-joining: #0284c7;
+  --status-joining-bg: rgba(2, 132, 199, 0.11);
+  --status-leaving: #d97706;
+  --status-leaving-bg: rgba(217, 119, 6, 0.12);
+  --status-error: #dc2626;
+  --status-error-bg: rgba(220, 38, 38, 0.11);
+  --status-removed: #64748b;
+  --status-removed-bg: rgba(100, 116, 139, 0.12);
+
+  --flow-gossip: #0d9488;
+  --flow-raft: #b45309;
+  --flow-business: #2563eb;
+  --flow-migration: #d97706;
+  --flow-fence: #dc2626;
+}
+
+.dark {
+  /* Dark Mode: Obsidian & Official Vivid Gold (aligned with vivid/docs/theme.css) */
+  --bg-canvas: #08080a;
+  --bg-surface: #101014;
+  --bg-elevated: #17171d;
+  --bg-subtle: #1f1f27;
+  --bg-overlay: rgba(16, 16, 20, 0.90);
+
+  --border-subtle: #22222b;
+  --border-strong: #32323f;
+  --border-brand: rgba(212, 175, 55, 0.28);
+
+  --text-primary: #f4f4f5;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+
+  --brand-gold: #d4af37;
+  --brand-gold-soft: #e8c547;
+  --on-brand-gold: #09090b;
+  --brand-gold-subtle: rgba(212, 175, 55, 0.12);
+  --brand-gold-ring: rgba(212, 175, 55, 0.42);
+
+  --status-up: #10b981;
+  --status-up-bg: rgba(16, 185, 129, 0.13);
+  --status-joining: #38bdf8;
+  --status-joining-bg: rgba(56, 189, 248, 0.13);
+  --status-leaving: #f59e0b;
+  --status-leaving-bg: rgba(245, 158, 11, 0.14);
+  --status-error: #ef4444;
+  --status-error-bg: rgba(239, 68, 68, 0.14);
+  --status-removed: #64748b;
+  --status-removed-bg: rgba(100, 116, 139, 0.14);
+
+  --flow-gossip: #2dd4bf;
+  --flow-raft: #e8c547;
+  --flow-business: #38bdf8;
+  --flow-migration: #fbbf24;
+  --flow-fence: #f87171;
+}

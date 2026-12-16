@@ -1,0 +1,150 @@
+import type { ClusterStoreRecord } from '@/types/coordination';
+import type { ManagedCluster } from '@/types/console';
+import type { ClusterGatewayClient } from './client';
+import type { GatewayHealthResponse, GatewaySnapshotResponse } from './protocol';
+
+function buildHeaders(authToken?: string, json = false): HeadersInit {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (json) headers['Content-Type'] = 'application/json';
+  if (authToken?.trim()) {
+    headers.Authorization = `Bearer ${authToken.trim()}`;
+  }
+  return headers;
+}
+
+function cleanBase(url: string): string {
+  return url.trim().replace(/\/$/, '');
+}
+
+/**
+ * Production HTTP adapter implementing Vivid Admin Gateway Protocol v1.
+ * Enforces client-side read-only guards and passes Bearer tokens cleanly.
+ */
+export class LiveVividGatewayAdapter implements ClusterGatewayClient {
+  async testConnection(
+    endpointUrl: string,
+    authToken?: string
+  ): Promise<{ ok: boolean; health?: GatewayHealthResponse; error?: string }> {
+    try {
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 5000);
+      const res = await fetch(`${cleanBase(endpointUrl)}/health`, {
+        headers: buildHeaders(authToken),
+        signal: controller.signal,
+      });
+      window.clearTimeout(timeout);
+      if (!res.ok) {
+        return { ok: false, error: `HTTP ${res.status} ${res.statusText}` };
+      }
+      const health = (await res.json()) as GatewayHealthResponse;
+      return { ok: true, health };
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.name === 'AbortError'
+            ? '连接超时 (5s)'
+            : err.message
+          : '无法连接到网关';
+      return { ok: false, error: message };
+    }
+  }
+
+  async fetchClusterSnapshot(cluster: ManagedCluster): Promise<Partial<ManagedCluster>> {
+    const res = await fetch(`${cleanBase(cluster.gateway.endpointUrl)}/snapshot`, {
+      headers: buildHeaders(cluster.gateway.authToken),
+    });
+    if (!res.ok) {
+      throw new Error(`Snapshot 请求失败: HTTP ${res.status}`);
+    }
+    const data = (await res.json()) as GatewaySnapshotResponse;
+    return {
+      snapshotRevision: data.snapshotRevision,
+      nodes: data.nodes,
+      virtualActors: data.virtualActors,
+      coordination: data.coordination,
+      storeRecords: data.storeRecords,
+      events: data.events,
+      metricsHistory: data.metricsHistory,
+    };
+  }
+
+  async drainNode(cluster: ManagedCluster, nodeId: string): Promise<void> {
+    if (cluster.gateway.accessMode === 'readonly') {
+      throw new Error('当前集群处于只读模式，禁止执行排空操作');
+    }
+    const res = await fetch(
+      `${cleanBase(cluster.gateway.endpointUrl)}/nodes/${encodeURIComponent(nodeId)}/drain`,
+      { method: 'POST', headers: buildHeaders(cluster.gateway.authToken) }
+    );
+    if (!res.ok) {
+      throw new Error(`DrainVirtualActors 失败: HTTP ${res.status}`);
+    }
+  }
+
+  async revokeOwnership(cluster: ManagedCluster, kind: string, name: string): Promise<void> {
+    if (cluster.gateway.accessMode === 'readonly') {
+      throw new Error('当前集群处于只读模式，禁止撤销归属');
+    }
+    const res = await fetch(
+      `${cleanBase(cluster.gateway.endpointUrl)}/virtual-actors/${encodeURIComponent(kind)}/${encodeURIComponent(name)}/revoke`,
+      { method: 'POST', headers: buildHeaders(cluster.gateway.authToken) }
+    );
+    if (!res.ok) {
+      throw new Error(`RevokeOwnership 失败: HTTP ${res.status}`);
+    }
+  }
+
+  async promoteLearner(cluster: ManagedCluster, nodeId: number): Promise<void> {
+    if (cluster.gateway.accessMode === 'readonly') {
+      throw new Error('当前集群处于只读模式，禁止变更协调成员');
+    }
+    const res = await fetch(`${cleanBase(cluster.gateway.endpointUrl)}/coordination/promote`, {
+      method: 'POST',
+      headers: buildHeaders(cluster.gateway.authToken, true),
+      body: JSON.stringify({ nodeId }),
+    });
+    if (!res.ok) {
+      throw new Error(`ChangeMembers 晋升失败: HTTP ${res.status}`);
+    }
+  }
+
+  async upsertStoreRecord(
+    cluster: ManagedCluster,
+    record: Pick<ClusterStoreRecord, 'namespace' | 'key' | 'value' | 'revision'>
+  ): Promise<void> {
+    if (cluster.gateway.accessMode === 'readonly') {
+      throw new Error('当前集群处于只读模式，禁止写入 KV');
+    }
+    const res = await fetch(
+      `${cleanBase(cluster.gateway.endpointUrl)}/store/${encodeURIComponent(record.namespace)}/${encodeURIComponent(record.key)}`,
+      {
+        method: 'PUT',
+        headers: buildHeaders(cluster.gateway.authToken, true),
+        body: JSON.stringify({ value: record.value, expectedRevision: record.revision }),
+      }
+    );
+    if (!res.ok) {
+      throw new Error(`ClusterStore CAS 写入失败: HTTP ${res.status}`);
+    }
+  }
+
+  async deleteStoreRecord(
+    cluster: ManagedCluster,
+    namespace: string,
+    key: string,
+    expectedRevision: number
+  ): Promise<void> {
+    if (cluster.gateway.accessMode === 'readonly') {
+      throw new Error('当前集群处于只读模式，禁止删除 KV');
+    }
+    const res = await fetch(
+      `${cleanBase(cluster.gateway.endpointUrl)}/store/${encodeURIComponent(namespace)}/${encodeURIComponent(key)}?revision=${expectedRevision}`,
+      { method: 'DELETE', headers: buildHeaders(cluster.gateway.authToken) }
+    );
+    if (!res.ok) {
+      throw new Error(`ClusterStore 删除失败: HTTP ${res.status}`);
+    }
+  }
+}
+
+export const liveGatewayAdapter = new LiveVividGatewayAdapter();

@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.vite/
+*.local
+*.wal
+*.log
+.DS_Store
+Thumbs.db

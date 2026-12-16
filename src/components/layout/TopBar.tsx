@@ -1,0 +1,140 @@
+import { Eye, Moon, Plus, RotateCcw, ShieldCheck, Sun, Wrench } from 'lucide-react';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { VividLogo } from '@/components/ui/VividLogo';
+import { useAuth } from '@/store/auth-store';
+import { useConsole } from '@/store/console-store';
+import { ClusterSwitcher } from './ClusterSwitcher';
+import { UserMenu } from './UserMenu';
+
+export function TopBar() {
+  const { can } = useAuth();
+  const {
+    activeCluster,
+    theme,
+    isReadOnly,
+    toggleTheme,
+    toggleAccessMode,
+    setAddClusterOpen,
+    resetClusterDemo,
+  } = useConsole();
+
+  const isLive = activeCluster.gateway.mode === 'live';
+  const liveStatus = activeCluster.gateway.status;
+  const canManageClusters = can('cluster:manage', activeCluster.name);
+
+  return (
+    <header
+      className="flex h-12 shrink-0 items-center justify-between gap-3 border-b px-3.5"
+      style={{
+        backgroundColor: 'var(--bg-surface)',
+        borderColor: 'var(--border-subtle)',
+      }}
+    >
+      {/* Brand + Cluster Switcher */}
+      <div className="flex min-w-0 items-center gap-3">
+        <div className="flex items-center gap-2">
+          <VividLogo size={26} />
+          <div className="leading-none">
+            <span className="text-sm font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>
+              Vivid
+            </span>
+            <span
+              className="ml-1.5 text-xs font-medium"
+              style={{ color: 'var(--brand-gold)' }}
+            >
+              Console
+            </span>
+          </div>
+        </div>
+
+        <div className="h-5 w-px" style={{ backgroundColor: 'var(--border-subtle)' }} />
+
+        <ClusterSwitcher />
+
+        <div className="hidden items-center gap-1.5 md:flex">
+          <Badge
+            tone={
+              !isLive
+                ? 'gold'
+                : liveStatus === 'connected'
+                  ? 'up'
+                  : liveStatus === 'reconnecting' || liveStatus === 'connecting'
+                    ? 'leaving'
+                    : 'error'
+            }
+            dot
+            pulse={isLive && (liveStatus === 'connected' || liveStatus === 'reconnecting')}
+            mono
+          >
+            {!isLive
+              ? 'DEMO SANDBOX'
+              : liveStatus === 'connected'
+                ? 'LIVE · WS'
+                : liveStatus === 'reconnecting'
+                  ? 'RECONNECTING'
+                  : liveStatus === 'connecting'
+                    ? 'CONNECTING'
+                    : 'DISCONNECTED'}
+          </Badge>
+          {activeCluster.gateway.tlsVerified && (
+            <Badge tone="up">
+              <ShieldCheck className="h-3 w-3" />
+              mTLS
+            </Badge>
+          )}
+        </div>
+      </div>
+
+      {/* Right actions */}
+      <div className="flex items-center gap-1.5">
+        <Button
+          size="xs"
+          variant={isReadOnly ? 'secondary' : 'ghost'}
+          icon={isReadOnly ? <Eye className="h-3.5 w-3.5" /> : <Wrench className="h-3.5 w-3.5" />}
+          onClick={toggleAccessMode}
+          title="切换当前集群的只读观测 / 运维管理权限"
+        >
+          <span className="hidden sm:inline">{isReadOnly ? '只读模式' : '运维模式'}</span>
+        </Button>
+        <Button
+          size="xs"
+          variant="secondary"
+          disabled={!canManageClusters}
+          icon={<Plus className="h-3.5 w-3.5" />}
+          onClick={() => setAddClusterOpen(true)}
+        >
+          <span className="hidden sm:inline">接入集群</span>
+        </Button>
+
+        {!isLive && (
+          <Button
+            size="xs"
+            variant="ghost"
+            icon={<RotateCcw className="h-3.5 w-3.5" />}
+            onClick={resetClusterDemo}
+            title="重置本地示例集群到初始状态"
+          >
+            <span className="hidden md:inline">重置示例</span>
+          </Button>
+        )}
+
+        <UserMenu />
+
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-label={theme === 'dark' ? '切换至亮色主题' : '切换至暗色主题'}
+          className="flex h-8 w-8 items-center justify-center rounded-md border transition-colors hover:brightness-110"
+          style={{
+            backgroundColor: 'var(--bg-elevated)',
+            borderColor: 'var(--border-subtle)',
+            color: 'var(--text-secondary)',
+          }}
+        >
+          {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+        </button>
+      </div>
+    </header>
+  );
+}

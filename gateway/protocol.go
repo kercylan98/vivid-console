@@ -1,0 +1,168 @@
+// Package gateway provides a reference HTTP/WebSocket bridge implementing
+// Vivid Admin Gateway Protocol v1 on top of github.com/kercylan98/vivid/pkg/clusteradmin.
+package gateway
+
+// ProtocolVersion matches src/services/gateway/protocol.ts.
+const ProtocolVersion = "v1"
+
+type AccessMode string
+
+const (
+	AccessModeAdmin    AccessMode = "admin"
+	AccessModeReadOnly AccessMode = "readonly"
+)
+
+type HealthResponse struct {
+	Protocol    string     `json:"protocol"`
+	ClusterName string     `json:"clusterName"`
+	AccessMode  AccessMode `json:"accessMode"`
+	LocalNodeID string     `json:"localNodeId"`
+	Revision    uint64     `json:"revision"`
+	UptimeSec   int64      `json:"uptimeSec"`
+}
+
+type SnapshotResponse struct {
+	Protocol         string             `json:"protocol"`
+	ClusterName      string             `json:"clusterName"`
+	SnapshotRevision uint64             `json:"snapshotRevision"`
+	Nodes            []NodeDTO          `json:"nodes"`
+	VirtualActors    []VirtualActorDTO  `json:"virtualActors"`
+	Coordination     CoordinationDTO    `json:"coordination"`
+	StoreRecords     []StoreRecordDTO   `json:"storeRecords"`
+	Events           []EventDTO         `json:"events"`
+	MetricsHistory   []MetricSampleDTO  `json:"metricsHistory"`
+}
+
+type NodeRemotingDTO struct {
+	InboundConnections  int   `json:"inboundConnections"`
+	OutboundConnections int   `json:"outboundConnections"`
+	EnvelopsSentPerSec  int   `json:"envelopsSentPerSec"`
+	EnvelopsRecvPerSec  int   `json:"envelopsRecvPerSec"`
+	PendingEnvelops     int   `json:"pendingEnvelops"`
+	BytesSentTotal      int64 `json:"bytesSentTotal"`
+	BytesRecvTotal      int64 `json:"bytesRecvTotal"`
+	RTTMs               int   `json:"rttMs"`
+	TLSEnabled          bool  `json:"tlsEnabled"`
+}
+
+type NodeRuntimeDTO struct {
+	AliveActors        int `json:"aliveActors"`
+	MessagesPerSec     int `json:"messagesPerSec"`
+	MailboxPausedCount int `json:"mailboxPausedCount"`
+	DeathLettersTotal  int `json:"deathLettersTotal"`
+	CPUPercent         int `json:"cpuPercent"`
+	MemoryUsedMB       int `json:"memoryUsedMB"`
+	MemoryLimitMB      int `json:"memoryLimitMB"`
+}
+
+type NodeDTO struct {
+	ID                 string          `json:"id"`
+	Name               string          `json:"name"`
+	Address            string          `json:"address"`
+	DataCenter         string          `json:"dataCenter"`
+	Version            string          `json:"version"`
+	IsSeed             bool            `json:"isSeed"`
+	Status             string          `json:"status"`
+	Reachability       string          `json:"reachability"`
+	Revision           uint64          `json:"revision"`
+	CoordinationKind   string          `json:"coordinationKind"`
+	CoordinationNodeID *uint64         `json:"coordinationNodeId,omitempty"`
+	HostsVirtualActors bool            `json:"hostsVirtualActors"`
+	DrainProgress      float64         `json:"drainProgress"`
+	FenceProgress      float64         `json:"fenceProgress"`
+	CreatedAt          int64           `json:"createdAt"`
+	Remoting           NodeRemotingDTO `json:"remoting"`
+	Runtime            NodeRuntimeDTO  `json:"runtime"`
+}
+
+type VirtualActorDTO struct {
+	ID                  string   `json:"id"`
+	Kind                string   `json:"kind"`
+	Name                string   `json:"name"`
+	Status              string   `json:"status"`
+	OwnerNodeID         *string  `json:"ownerNodeId"`
+	Generation          uint64   `json:"generation"`
+	SnapshotBytes       int      `json:"snapshotBytes"`
+	MessageCount        int64    `json:"messageCount"`
+	PreferredDataCenter string   `json:"preferredDataCenter,omitempty"`
+	VisitedDataCenters  []string `json:"visitedDataCenters"`
+	StateSummary        string   `json:"stateSummary"`
+	LastActiveAt        int64    `json:"lastActiveAt"`
+}
+
+type CoordinationMemberDTO struct {
+	NodeID     uint64 `json:"nodeId"`
+	Address    string `json:"address"`
+	DataCenter string `json:"dataCenter"`
+	Role       string `json:"role"`
+	IsVoter    bool   `json:"isVoter"`
+	MatchIndex uint64 `json:"matchIndex"`
+	Online     bool   `json:"online"`
+}
+
+type CoordinationDTO struct {
+	Enabled              bool                    `json:"enabled"`
+	Term                 uint64                  `json:"term"`
+	LeaderNodeID         uint64                  `json:"leaderNodeId"`
+	CommitIndex          uint64                  `json:"commitIndex"`
+	AppliedIndex         uint64                  `json:"appliedIndex"`
+	ConfigurationVersion uint64                  `json:"configurationVersion"`
+	Joint                bool                    `json:"joint"`
+	QuorumHealthy        bool                    `json:"quorumHealthy"`
+	HeartbeatIntervalMs  int                     `json:"heartbeatIntervalMs"`
+	ElectionMinMs        int                     `json:"electionMinMs"`
+	ElectionMaxMs        int                     `json:"electionMaxMs"`
+	Members              []CoordinationMemberDTO `json:"members"`
+	Replacement          any                     `json:"replacement"`
+}
+
+type StoreRecordDTO struct {
+	Namespace string `json:"namespace"`
+	Key       string `json:"key"`
+	Value     string `json:"value"`
+	Revision  uint64 `json:"revision"`
+	SizeBytes int    `json:"sizeBytes"`
+	UpdatedAt int64  `json:"updatedAt"`
+}
+
+type EventDTO struct {
+	ID         string `json:"id"`
+	Timestamp  int64  `json:"timestamp"`
+	Type       string `json:"type"`
+	Severity   string `json:"severity"`
+	SourceNode string `json:"sourceNode,omitempty"`
+	TargetNode string `json:"targetNode,omitempty"`
+	Summary    string `json:"summary"`
+	Detail     string `json:"detail"`
+}
+
+type MetricSampleDTO struct {
+	Timestamp             int64   `json:"timestamp"`
+	MessagesPerSec        int     `json:"messagesPerSec"`
+	RemotingEnvelopsPerSec int    `json:"remotingEnvelopsPerSec"`
+	RemotingBytesPerSec   int     `json:"remotingBytesPerSec"`
+	AliveActors           int     `json:"aliveActors"`
+	PendingEnvelops       int     `json:"pendingEnvelops"`
+	DeathLettersDelta     int     `json:"deathLettersDelta"`
+	CoordinationLatencyMs float64 `json:"coordinationLatencyMs"`
+}
+
+type EdgeFlowDelta struct {
+	FromNodeID  string `json:"fromNodeId"`
+	ToNodeID    string `json:"toNodeId"`
+	Kind        string `json:"kind"` // gossip | raft | business | migration | fence
+	Rate        int    `json:"rate"`
+	BytesPerSec int    `json:"bytesPerSec,omitempty"`
+}
+
+type StreamFrame struct {
+	Type         string            `json:"type"` // snapshot_patch | event | edge_flow | va_flight | metrics | ping
+	Revision     uint64            `json:"revision,omitempty"`
+	Nodes        []NodeDTO         `json:"nodes,omitempty"`
+	Coordination *CoordinationDTO  `json:"coordination,omitempty"`
+	Event        *EventDTO         `json:"event,omitempty"`
+	WindowMs     int               `json:"windowMs,omitempty"`
+	Flows        []EdgeFlowDelta   `json:"flows,omitempty"`
+	Sample       *MetricSampleDTO  `json:"sample,omitempty"`
+	Timestamp    int64             `json:"ts,omitempty"`
+}

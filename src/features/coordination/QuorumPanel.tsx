@@ -1,0 +1,155 @@
+import { ArrowUpCircle, CheckCircle2, Database, XCircle } from 'lucide-react';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Panel } from '@/components/ui/Panel';
+import { useConsole } from '@/store/console-store';
+import { formatCompactNumber } from '@/utils/format';
+
+export function QuorumPanel() {
+  const { activeCluster, isReadOnly, promoteLearner } = useConsole();
+  const { coordination } = activeCluster;
+
+  const voterCount = coordination.members.filter((m) => m.isVoter).length;
+  const onlineVoters = coordination.members.filter((m) => m.isVoter && m.online).length;
+  const quorumRequired = Math.floor(voterCount / 2) + 1;
+
+  return (
+    <Panel
+      title="Raft 协调组与多数派配置"
+      subtitle="管理 Voter / Learner 角色与 WAL 日志复制进度（成员发现不自动授予投票权）"
+      actions={
+        <Badge tone={coordination.quorumHealthy ? 'up' : 'error'} dot mono>
+          {coordination.quorumHealthy
+            ? `QUORUM OK (${onlineVoters}/${voterCount}, 需 ≥${quorumRequired})`
+            : `QUORUM LOST (${onlineVoters}/${voterCount})`}
+        </Badge>
+      }
+      bodyClassName="p-4 space-y-4 overflow-y-auto"
+    >
+      {/* Key Raft metadata strip */}
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        <CoordStat label="当前任期 (Term)" value={`#${coordination.term}`} accent="var(--brand-gold)" />
+        <CoordStat label="当前 Leader" value={`NodeID ${coordination.leaderNodeId}`} />
+        <CoordStat label="Commit / Applied" value={formatCompactNumber(coordination.commitIndex)} />
+        <CoordStat
+          label="配置版本 / 心跳"
+          value={`v${coordination.configurationVersion} · ${coordination.heartbeatIntervalMs}ms`}
+        />
+      </div>
+
+      {/* Coordination members list */}
+      <div
+        className="divide-y rounded-lg border"
+        style={{
+          backgroundColor: 'var(--bg-elevated)',
+          borderColor: 'var(--border-subtle)',
+        }}
+      >
+        {coordination.members.map((m) => {
+          const lag = Math.max(0, coordination.commitIndex - m.matchIndex);
+          return (
+            <div
+              key={m.nodeId}
+              className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
+            >
+              <div className="flex items-center gap-3">
+                <span
+                  className="font-mono-tabular flex h-7 w-7 items-center justify-center rounded-md border font-bold"
+                  style={{
+                    backgroundColor:
+                      m.role === 'LEADER' ? 'var(--brand-gold-subtle)' : 'var(--bg-surface)',
+                    borderColor:
+                      m.role === 'LEADER' ? 'var(--brand-gold)' : 'var(--border-subtle)',
+                    color: m.role === 'LEADER' ? 'var(--brand-gold)' : 'var(--text-primary)',
+                  }}
+                >
+                  {m.nodeId}
+                </span>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono-tabular font-semibold" style={{ color: 'var(--text-primary)' }}>
+                      {m.address}
+                    </span>
+                    <Badge
+                      tone={
+                        m.role === 'LEADER'
+                          ? 'gold'
+                          : m.role === 'LEARNER'
+                            ? 'joining'
+                            : 'up'
+                      }
+                      mono
+                    >
+                      {m.role}
+                    </Badge>
+                    <span className="font-mono-tabular text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      {m.dataCenter}
+                    </span>
+                  </div>
+                  <div className="font-mono-tabular mt-0.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                    MatchIndex: {m.matchIndex.toLocaleString()} · 复制延迟: {lag} 条目
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                <span
+                  className="inline-flex items-center gap-1 text-[11px] font-medium"
+                  style={{ color: m.online ? 'var(--status-up)' : 'var(--status-error)' }}
+                >
+                  {m.online ? <CheckCircle2 className="h-3.5 w-3.5" /> : <XCircle className="h-3.5 w-3.5" />}
+                  {m.online ? '在线' : '离线'}
+                </span>
+                {!m.isVoter && m.online && (
+                  <Button
+                    size="xs"
+                    variant="primary"
+                    disabled={isReadOnly}
+                    icon={<ArrowUpCircle className="h-3.5 w-3.5" />}
+                    onClick={() => promoteLearner(m.nodeId)}
+                  >
+                    晋升为 Voter
+                  </Button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div
+        className="flex items-center gap-2 rounded-md border px-3 py-2 text-[11px]"
+        style={{
+          backgroundColor: 'var(--bg-elevated)',
+          borderColor: 'var(--border-subtle)',
+          color: 'var(--text-secondary)',
+        }}
+      >
+        <Database className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--brand-gold)' }} />
+        <span>
+          竞选超时窗口 {coordination.electionMinMs}ms – {coordination.electionMaxMs}ms · 联合配置状态：
+          {coordination.joint ? '变更进行中 (Joint)' : '稳定 (Stable)'}
+        </span>
+      </div>
+    </Panel>
+  );
+}
+
+function CoordStat({ label, value, accent }: { label: string; value: string; accent?: string }) {
+  return (
+    <div
+      className="rounded-lg border px-3 py-2.5"
+      style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+    >
+      <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+        {label}
+      </div>
+      <div
+        className="font-mono-tabular mt-1 text-sm font-semibold"
+        style={{ color: accent ?? 'var(--text-primary)' }}
+      >
+        {value}
+      </div>
+    </div>
+  );
+}
