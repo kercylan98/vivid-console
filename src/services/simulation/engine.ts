@@ -699,14 +699,15 @@ export function upsertClusterStoreKey(
   const sizeBytes = new TextEncoder().encode(value).length;
   const now = Date.now();
 
+  const revision = `simulation:${Number(existing?.revision.split(':')[1] ?? 0) + 1}`;
   const nextRecords = existing
     ? cluster.storeRecords.map((r) =>
         r.namespace === namespace && r.key === key
-          ? { ...r, value, revision: r.revision + 1, sizeBytes, updatedAt: now }
+          ? { ...r, value, revision, sizeBytes, updatedAt: now }
           : r
       )
     : [
-        { namespace, key, value, revision: 1, sizeBytes, updatedAt: now },
+        { namespace, key, value, revision, sizeBytes, updatedAt: now },
         ...cluster.storeRecords,
       ];
 
@@ -736,7 +737,7 @@ export function upsertClusterStoreKey(
       type: 'ClusterStoreUpdatedEvent',
       severity: 'success',
       sourceNode: leader?.name,
-      summary: `${existing ? 'CAS 更新' : '创建'} 共享存储：${namespace}/${key} (rev=${(existing?.revision ?? 0) + 1})`,
+      summary: `${existing ? 'CAS 更新' : '创建'} 共享存储：${namespace}/${key} (rev=${revision})`,
       detail: `强一致写入已获 Raft 多数派提交 (${sizeBytes} B)`,
     }),
   };

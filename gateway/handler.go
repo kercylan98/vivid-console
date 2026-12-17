@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -371,10 +370,15 @@ func (h *Handler) handleUpsertStore(w http.ResponseWriter, r *http.Request) {
 	key := r.PathValue("key")
 	var body struct {
 		Value            string `json:"value"`
-		ExpectedRevision uint64 `json:"expectedRevision"`
+		ExpectedRevision string `json:"expectedRevision"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	var expected vivid.ClusterStoreRevision
+	if err := expected.UnmarshalText([]byte(body.ExpectedRevision)); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "valid complete revision token required"})
 		return
 	}
 	store := h.cfg.System.Cluster().Store(ns)
@@ -382,13 +386,13 @@ func (h *Handler) handleUpsertStore(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	var (
-		rev uint64
+		rev vivid.ClusterStoreRevision
 		err error
 	)
-	if body.ExpectedRevision == 0 {
+	if body.ExpectedRevision == "" {
 		rev, err = store.Create(ctx, key, []byte(body.Value))
 	} else {
-		rev, err = store.CompareAndSwap(ctx, key, body.ExpectedRevision, []byte(body.Value))
+		rev, err = store.CompareAndSwap(ctx, key, expected, []byte(body.Value))
 	}
 	if err != nil {
 		writeStoreError(w, err)
@@ -397,15 +401,15 @@ func (h *Handler) handleUpsertStore(w http.ResponseWriter, r *http.Request) {
 	if h.cfg.OnStoreMutated != nil {
 		h.cfg.OnStoreMutated(ns, key, false)
 	}
-	writeJSON(w, http.StatusOK, map[string]uint64{"revision": rev})
+	writeJSON(w, http.StatusOK, map[string]string{"revision": rev.String()})
 }
 
 func (h *Handler) handleDeleteStore(w http.ResponseWriter, r *http.Request) {
 	ns := r.PathValue("namespace")
 	key := r.PathValue("key")
-	rev, err := strconv.ParseUint(r.URL.Query().Get("revision"), 10, 64)
-	if err != nil || rev == 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "valid nonzero revision required"})
+	var rev vivid.ClusterStoreRevision
+	if err := rev.UnmarshalText([]byte(r.URL.Query().Get("revision"))); err != nil || rev == (vivid.ClusterStoreRevision{}) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "valid nonempty revision token required"})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -429,7 +433,7 @@ func (h *Handler) handleGetStore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"exists": record.Exists, "revision": record.Revision, "value": string(record.Value)})
+	writeJSON(w, http.StatusOK, map[string]any{"exists": record.Exists, "revision": record.Revision.String(), "value": string(record.Value)})
 }
 
 func writeStoreError(w http.ResponseWriter, err error) {

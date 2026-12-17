@@ -711,7 +711,7 @@ func (ag *liveAggregator) enrich(base gateway.SnapshotResponse, system vivid.Act
 			Namespace: tk.Namespace,
 			Key:       tk.Key,
 			Value:     string(rec.Value),
-			Revision:  rec.Revision,
+			Revision:  rec.Revision.String(),
 			SizeBytes: len(rec.Value),
 			UpdatedAt: time.Now().UnixMilli(),
 		})

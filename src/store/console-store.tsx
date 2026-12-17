@@ -271,7 +271,7 @@ function buildClusterFromInput(input: NewClusterInput, explicitId?: string): Man
             namespace: 'system',
             key: 'cluster/created',
             value: JSON.stringify({ name: input.name, mode: input.mode }),
-            revision: 1,
+            revision: 'simulation:1',
             sizeBytes: 48,
             updatedAt: now,
           },
@@ -837,7 +837,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
           namespace,
           key,
           value,
-          revision: existing?.revision ?? 0,
+          revision: existing?.revision ?? '',
         });
         return;
       }
@@ -861,7 +861,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
           activeCluster,
           namespace,
           key,
-          existing?.revision ?? 0
+          existing?.revision ?? ''
         );
         return;
       }

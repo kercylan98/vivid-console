@@ -18,7 +18,7 @@ export interface ClusterGatewayClient {
     cluster: ManagedCluster,
     namespace: string,
     key: string,
-    expectedRevision: number
+    expectedRevision: string
   ): Promise<void>;
   joinNode?(cluster: ManagedCluster, input: NewNodeInput): Promise<void>;
 }

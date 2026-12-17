@@ -421,7 +421,7 @@ export function createInitialClusters(): ManagedCluster[] {
         namespace: 'rooms',
         key: 'lobby-01/state',
         value: '{"status":"started","capacity":200,"version":14}',
-        revision: 14,
+        revision: 'simulation:14',
         sizeBytes: 47,
         updatedAt: now - 1000 * 50,
       },
@@ -429,7 +429,7 @@ export function createInitialClusters(): ManagedCluster[] {
         namespace: 'orders',
         key: 'shard-01/watermark',
         value: '{"lastSeq":184920,"generation":7}',
-        revision: 38,
+        revision: 'simulation:38',
         sizeBytes: 33,
         updatedAt: now - 1000 * 18,
       },
@@ -437,7 +437,7 @@ export function createInitialClusters(): ManagedCluster[] {
         namespace: 'config',
         key: 'virtual-actors/rebalance',
         value: '{"interval":"30s","maxPerRound":1}',
-        revision: 4,
+        revision: 'simulation:4',
         sizeBytes: 34,
         updatedAt: now - 1000 * 60 * 25,
       },
@@ -622,7 +622,7 @@ export function createInitialClusters(): ManagedCluster[] {
       replacement: null,
     },
     storeRecords: [
-      { namespace: 'config', key: 'routing/preferred-dc', value: '{"account":"eu-central-1","device":"us-west-2"}', revision: 6, sizeBytes: 48, updatedAt: now - 1000 * 120 },
+      { namespace: 'config', key: 'routing/preferred-dc', value: '{"account":"eu-central-1","device":"us-west-2"}', revision: 'simulation:6', sizeBytes: 48, updatedAt: now - 1000 * 120 },
     ],
     events: [
       {

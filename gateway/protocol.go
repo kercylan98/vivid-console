@@ -128,7 +128,7 @@ type StoreRecordDTO struct {
 	Namespace string `json:"namespace"`
 	Key       string `json:"key"`
 	Value     string `json:"value"`
-	Revision  uint64 `json:"revision"`
+	Revision  string `json:"revision"` // 完整存储版本文本，不能截成日志位置或 JavaScript 数字
 	SizeBytes int    `json:"sizeBytes"`
 	UpdatedAt int64  `json:"updatedAt"`
 }

@@ -197,13 +197,13 @@ export class LiveVividGatewayAdapter implements ClusterGatewayClient {
     cluster: ManagedCluster,
     namespace: string,
     key: string,
-    expectedRevision: number
+    expectedRevision: string
   ): Promise<void> {
     if (cluster.gateway.accessMode === 'readonly') {
       throw new Error('当前集群处于只读模式，禁止删除共享存储');
     }
     const res = await fetch(
-      `${cleanBase(cluster.gateway.endpointUrl)}/store/${encodeURIComponent(namespace)}/${encodeURIComponent(key)}?revision=${expectedRevision}`,
+      `${cleanBase(cluster.gateway.endpointUrl)}/store/${encodeURIComponent(namespace)}/${encodeURIComponent(key)}?revision=${encodeURIComponent(expectedRevision)}`,
       { method: 'DELETE', headers: buildHeaders(cluster.gateway.authToken) }
     );
     if (!res.ok) {

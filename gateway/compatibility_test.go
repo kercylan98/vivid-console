@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -100,11 +101,11 @@ func TestGateway_SharedStoreCASAndReadonly(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("create: %d %s", w.Code, w.Body.String())
 	}
-	var created struct{ Revision uint64 }
+	var created struct{ Revision string }
 	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
 		t.Fatal(err)
 	}
-	if created.Revision == 0 {
+	if created.Revision == "" {
 		t.Fatal("missing committed version")
 	}
 	w = call("GET", path, "", "secret")
@@ -115,22 +116,26 @@ func TestGateway_SharedStoreCASAndReadonly(t *testing.T) {
 	if w.Code != http.StatusConflict {
 		t.Fatalf("duplicate create: %d %s", w.Code, w.Body.String())
 	}
-	w = call("PUT", path, fmt.Sprintf(`{"value":"updated","expectedRevision":%d}`, created.Revision), "secret")
+	w = call("PUT", path, `{"value":"invalid","expectedRevision":"12"}`, "secret")
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("incomplete revision: %d %s", w.Code, w.Body.String())
+	}
+	w = call("PUT", path, fmt.Sprintf(`{"value":"updated","expectedRevision":%q}`, created.Revision), "secret")
 	if w.Code != http.StatusOK {
 		t.Fatalf("CAS: %d %s", w.Code, w.Body.String())
 	}
-	var updated struct{ Revision uint64 }
+	var updated struct{ Revision string }
 	if err := json.Unmarshal(w.Body.Bytes(), &updated); err != nil {
 		t.Fatal(err)
 	}
-	if updated.Revision <= created.Revision {
+	if updated.Revision == "" || updated.Revision == created.Revision {
 		t.Fatal("CAS did not advance version")
 	}
-	w = call("DELETE", path+fmt.Sprintf("?revision=%d", created.Revision), "", "secret")
+	w = call("DELETE", path+"?revision="+url.QueryEscape(created.Revision), "", "secret")
 	if w.Code != http.StatusConflict {
 		t.Fatalf("stale delete: %d", w.Code)
 	}
-	w = call("DELETE", path+fmt.Sprintf("?revision=%d", updated.Revision), "", "secret")
+	w = call("DELETE", path+"?revision="+url.QueryEscape(updated.Revision), "", "secret")
 	if w.Code != http.StatusOK {
 		t.Fatalf("delete: %d %s", w.Code, w.Body.String())
 	}

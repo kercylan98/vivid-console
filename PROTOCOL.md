@@ -119,8 +119,10 @@ Vivid Console 通过开放、解耦的 **HTTP + WebSocket JSON 协议** 对接�
 | `POST /api/v1/nodes/{id}/drain` | 无 | 路由至目标节点执行 `admin.DrainVirtualActors()` 并优雅停止 |
 | `POST /api/v1/virtual-actors/{kind}/{name}/revoke` | 无 | `admin.LookupOwnership(kind, name)` → `admin.RevokeOwnership(expected)` |
 | `POST /api/v1/coordination/promote` | `{"nodeId": 4}` | `admin.Configuration()` → `admin.ChangeMembers(...)` 晋升 Learner 为 Voter |
-| `PUT /api/v1/store/{namespace}/{key}` | `{"value": "...", "expectedRevision": 0}` | `expectedRevision == 0` 调用 `Store.Create`，否则调用 `Store.CompareAndSwap` |
-| `DELETE /api/v1/store/{namespace}/{key}?revision=N` | 查询参数 `revision` | `Store.Delete(ctx, key, revision)` |
+| `PUT /api/v1/store/{namespace}/{key}` | `{"value": "...", "expectedRevision": ""}` | 省略或空 `expectedRevision` 调用 `Store.Create`，否则解析完整版本令牌后调用 `Store.CompareAndSwap` |
+| `DELETE /api/v1/store/{namespace}/{key}?revision=TOKEN` | URL 编码的完整版本令牌 | `Store.Delete(ctx, key, revision)` |
+
+共享存储的 `revision` 是不透明字符串，包含共识组身份和日志位置；前端必须完整保存并原样提交，不得转为数字或跨键、分片及灾备历史比较。模拟模式的 `simulation:N` 仅供本地演示，不可提交给真实网关。节点、观测快照的 `revision` 仍是数字。
 
 共享存储错误区分版本冲突（409）、容量保护（507）、接纳额度（429）与不可用（503）。写入结果未知时返回 503 和 `{"outcome":"unknown","error":"..."}`；调用方须先一致性读取核对，不得直接重试写入。本文的 `value` 是文本编辑接口，不能无损表示任意二进制数据。
 

@@ -52,7 +52,7 @@ export interface ClusterStoreRecord {
   namespace: string;
   key: string;
   value: string;
-  revision: number;
+  revision: string;
   sizeBytes: number;
   updatedAt: number;
 }
