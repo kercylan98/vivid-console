@@ -245,10 +245,10 @@ function buildClusterFromInput(input: NewClusterInput, explicitId?: string): Man
       appliedIndex: isLive ? 0 : 12,
       configurationVersion: isLive ? 0 : 1,
       joint: false,
-      quorumHealthy: !isLive,
-      heartbeatIntervalMs: 100,
-      electionMinMs: 1000,
-      electionMaxMs: 2000,
+      quorumHealthy: isLive ? null : true,
+      heartbeatIntervalMs: isLive ? null : 100,
+      electionMinMs: isLive ? null : 1000,
+      electionMaxMs: isLive ? null : 2000,
       members: isLive
         ? []
         : [

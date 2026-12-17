@@ -2,7 +2,7 @@
 
 本目录是官方 **Vivid Admin Gateway Protocol v1**（详见 [PROTOCOL.md](../PROTOCOL.md)）的完整 Go 后端实现，基于 `github.com/kercylan98/vivid`（`dev` 分支）的 `pkg/clusteradmin`、`pkg/ves` 与 `system.Cluster().Store`，开箱内置：
 
-- HTTP REST 接口（`/health`、`/auth/me`、`/snapshot`、`/drain`、`/revoke`、`/promote`、`/store`）
+- HTTP REST 接口（`/health`、`/auth/me`、`/snapshot`、`/drain`、`/revoke`、`/promote`、共享存储 `/store`）
 - 实时 WebSocket 流推送（`NewWebSocketHandler` -> `/api/v1/stream`）
 - RBAC 角色与集群作用域鉴权（`super_admin` / `operator` / `viewer`）
 - 单 IP 令牌桶限流（`NewIPRateLimiter`）与 WebSocket 全局/单 IP 连接数保护（`NewWSConnectionGuard`）

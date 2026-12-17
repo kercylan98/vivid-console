@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -20,7 +21,7 @@ type Config struct {
 	Admin       *clusteradmin.Client
 	Observer    *ObserverActor
 
-	// AccessMode controls whether write endpoints (drain, revoke, promote, KV CAS) are allowed.
+	// AccessMode controls whether write endpoints (drain, revoke, promote, shared-store CAS) are allowed.
 	AccessMode AccessMode
 	// AuthToken enables single-token Bearer verification when Tokens map is empty.
 	AuthToken string
@@ -35,7 +36,7 @@ type Config struct {
 	// RemoteDrain forwards drain commands to non-local nodes (e.g. via @console-agent Ask).
 	RemoteDrain func(ctx context.Context, nodeID string) error
 	// SnapshotEnricher augments the base observer snapshot with aggregated per-node metrics,
-	// Virtual Actor ownerships (LookupOwnership), tracked KV records, and metrics history.
+	// Virtual Actor ownerships (LookupOwnership), tracked shared-store records, and metrics history.
 	SnapshotEnricher func(base SnapshotResponse) SnapshotResponse
 	// CachedSnapshot optional pre-serialized snapshot JSON bytes served in O(1) without touching Raft.
 	CachedSnapshot func() ([]byte, bool)
@@ -103,6 +104,7 @@ func (h *Handler) registerRoutes() {
 	h.mux.HandleFunc("POST /api/v1/virtual-actors/{kind}/{name}/revoke", h.requirePermission(PermActorRevoke, h.handleRevokeOwnership))
 	h.mux.HandleFunc("POST /api/v1/coordination/promote", h.requirePermission(PermCoordPromote, h.handlePromoteLearner))
 	h.mux.HandleFunc("PUT /api/v1/store/{namespace}/{key}", h.requirePermission(PermStoreWrite, h.handleUpsertStore))
+	h.mux.HandleFunc("GET /api/v1/store/{namespace}/{key}", h.requirePermission(PermStoreRead, h.handleGetStore))
 	h.mux.HandleFunc("DELETE /api/v1/store/{namespace}/{key}", h.requirePermission(PermStoreWrite, h.handleDeleteStore))
 
 	if h.cfg.StreamUpgrade != nil {
@@ -257,20 +259,16 @@ func ReadCoordination(admin *clusteradmin.Client) CoordinationDTO {
 				role = "LEADER"
 			}
 			members = append(members, CoordinationMemberDTO{
-				NodeID:     id,
-				Role:       role,
-				IsVoter:    true,
-				MatchIndex: status.Commit,
-				Online:     true,
+				NodeID:  id,
+				Role:    role,
+				IsVoter: true,
 			})
 		}
 		for _, id := range cfg.Stable.Learners {
 			members = append(members, CoordinationMemberDTO{
-				NodeID:     id,
-				Role:       "LEARNER",
-				IsVoter:    false,
-				MatchIndex: status.Applied,
-				Online:     true,
+				NodeID:  id,
+				Role:    "LEARNER",
+				IsVoter: false,
 			})
 		}
 	}
@@ -283,11 +281,8 @@ func ReadCoordination(admin *clusteradmin.Client) CoordinationDTO {
 		AppliedIndex:         status.Applied,
 		ConfigurationVersion: status.ConfigurationVersion,
 		Joint:                status.Joint,
-		QuorumHealthy:        status.Leader != 0 && !status.Removed,
-		HeartbeatIntervalMs:  100,
-		ElectionMinMs:        1000,
-		ElectionMaxMs:        2000,
-		Members:              members,
+		// Status 只提供本地观察，已知 Leader 不构成当前多数派授权。
+		Members: members,
 	}
 }
 
@@ -396,7 +391,7 @@ func (h *Handler) handleUpsertStore(w http.ResponseWriter, r *http.Request) {
 		rev, err = store.CompareAndSwap(ctx, key, body.ExpectedRevision, []byte(body.Value))
 	}
 	if err != nil {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		writeStoreError(w, err)
 		return
 	}
 	if h.cfg.OnStoreMutated != nil {
@@ -416,13 +411,45 @@ func (h *Handler) handleDeleteStore(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	if err := h.cfg.System.Cluster().Store(ns).Delete(ctx, key, rev); err != nil {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		writeStoreError(w, err)
 		return
 	}
 	if h.cfg.OnStoreMutated != nil {
 		h.cfg.OnStoreMutated(ns, key, true)
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
+}
+
+func (h *Handler) handleGetStore(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	record, err := h.cfg.System.Cluster().Store(r.PathValue("namespace")).Get(ctx, r.PathValue("key"))
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{"exists": record.Exists, "revision": record.Revision, "value": string(record.Value)})
+}
+
+func writeStoreError(w http.ResponseWriter, err error) {
+	status := http.StatusInternalServerError
+	switch {
+	case errors.Is(err, vivid.ErrorClusterStoreOutcomeUnknown):
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "写入结果未知，请先读取核对，不要直接重试", "outcome": "unknown"})
+		return
+	case errors.Is(err, vivid.ErrorClusterStoreConflict):
+		status = http.StatusConflict
+	case errors.Is(err, vivid.ErrorIllegalArgument):
+		status = http.StatusBadRequest
+	case errors.Is(err, vivid.ErrorClusterStoreCapacity):
+		status = http.StatusInsufficientStorage
+	case errors.Is(err, vivid.ErrorClusterStoreOverloaded):
+		status = http.StatusTooManyRequests
+	case errors.Is(err, vivid.ErrorClusterStoreNotEnabled), errors.Is(err, vivid.ErrorClusterStoreUnavailable):
+		status = http.StatusServiceUnavailable
+	}
+	writeJSON(w, status, map[string]string{"error": err.Error()})
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

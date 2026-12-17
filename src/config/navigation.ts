@@ -39,9 +39,9 @@ export const CONSOLE_NAV_ITEMS: NavItemConfig[] = [
   },
   {
     id: 'coordination',
-    label: '协调与 KV',
+    label: '协调与存储',
     shortLabel: '协调',
-    description: 'Raft 多数派投票配置与强一致集群 KV 存储',
+    description: 'Raft 多数派投票配置与集群共享存储',
     shortcut: '5',
   },
   {

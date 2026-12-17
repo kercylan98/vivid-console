@@ -14,8 +14,8 @@ export interface CoordinationMemberEntry {
   dataCenter: string;
   role: CoordinationRole | 'LEARNER';
   isVoter: boolean;
-  matchIndex: number;
-  online: boolean;
+  matchIndex: number | null;
+  online: boolean | null;
 }
 
 export interface CoordinationReplacementStatus {
@@ -36,17 +36,17 @@ export interface CoordinationState {
   appliedIndex: number;
   configurationVersion: number;
   joint: boolean;
-  quorumHealthy: boolean;
-  heartbeatIntervalMs: number;
-  electionMinMs: number;
-  electionMaxMs: number;
+  quorumHealthy: boolean | null;
+  heartbeatIntervalMs: number | null;
+  electionMinMs: number | null;
+  electionMaxMs: number | null;
   members: CoordinationMemberEntry[];
   replacement: CoordinationReplacementStatus | null;
 }
 
 /**
  * Mirrors Vivid system.Cluster().Store(namespace) records.
- * Limits from store.mdx: 16 MiB total, 32,768 records, 1 MiB max value.
+ * Only tracked records are included; this list is not a cluster-wide capacity snapshot.
  */
 export interface ClusterStoreRecord {
   namespace: string;

@@ -6,9 +6,6 @@ import { Panel } from '@/components/ui/Panel';
 import { useConsole } from '@/store/console-store';
 import { formatBytes, formatRelativeTime } from '@/utils/format';
 
-const MAX_STORE_BYTES = 16 * 1024 * 1024; // Vivid store.mdx 16 MiB quota
-const MAX_STORE_KEYS = 32_768;
-
 export function ClusterStorePanel() {
   const { activeCluster, isReadOnly, upsertStore, deleteStore } = useConsole();
   const [nsFilter, setNsFilter] = useState('ALL');
@@ -31,7 +28,7 @@ export function ClusterStorePanel() {
 
   const handleSave = (e: FormEvent) => {
     e.preventDefault();
-    if (!namespace.trim() || !key.trim() || !activeCluster.coordination.quorumHealthy) return;
+    if (!namespace.trim() || !key.trim() || activeCluster.coordination.quorumHealthy === false) return;
     upsertStore(namespace.trim(), key.trim(), value);
     setKey('');
     setValue('');
@@ -39,12 +36,11 @@ export function ClusterStorePanel() {
 
   return (
     <Panel
-      title="集群强一致 KV 存储 (Cluster().Store)"
+      title="集群共享存储 (Cluster().Store)"
       subtitle="按命名空间执行 Create / CompareAndSwap / Delete，所有写入均需多数派提交"
       actions={
         <span className="font-mono-tabular text-[11px]" style={{ color: 'var(--text-muted)' }}>
-          {activeCluster.storeRecords.length}/{MAX_STORE_KEYS.toLocaleString()} 条 · {formatBytes(totalBytes)} /{' '}
-          {formatBytes(MAX_STORE_BYTES)}
+          已跟踪 {activeCluster.storeRecords.length} 条 · {formatBytes(totalBytes)} 载荷
         </span>
       }
       bodyClassName="flex flex-col overflow-hidden"
@@ -96,7 +92,7 @@ export function ClusterStorePanel() {
           size="sm"
           variant="primary"
           className="sm:col-span-2"
-          disabled={isReadOnly || !key.trim() || !activeCluster.coordination.quorumHealthy}
+          disabled={isReadOnly || !key.trim() || activeCluster.coordination.quorumHealthy === false}
           icon={<Plus className="h-3.5 w-3.5" />}
         >
           CAS 写入
@@ -172,7 +168,7 @@ export function ClusterStorePanel() {
               <Button
                 size="xs"
                 variant="ghost"
-                disabled={isReadOnly || !activeCluster.coordination.quorumHealthy}
+                disabled={isReadOnly || activeCluster.coordination.quorumHealthy === false}
                 aria-label={`删除 ${rec.namespace}/${rec.key}`}
                 icon={<Trash2 className="h-3.5 w-3.5" />}
                 onClick={() => deleteStore(rec.namespace, rec.key)}

@@ -36,22 +36,22 @@ func (*agentTelemetryReq) Decode(r *vivid.Reader, _ any) error {
 }
 
 type agentTelemetryReply struct {
-	NodeName           string
-	CoordKind          string
-	CoordNodeID        uint64
-	HostsVirtual       bool
-	AliveActors        int64
-	MessagesTotal      uint64
-	EnvelopsSent       uint64
-	EnvelopsRecv       uint64
-	BytesSent          uint64
-	BytesRecv          uint64
-	PendingEnvelops    int64
-	DeathLetters       uint64
-	MailboxPaused      int64
-	MemoryUsedMB       uint64
-	InboundConns       uint64
-	OutboundConns      uint64
+	NodeName        string
+	CoordKind       string
+	CoordNodeID     uint64
+	HostsVirtual    bool
+	AliveActors     int64
+	MessagesTotal   uint64
+	EnvelopsSent    uint64
+	EnvelopsRecv    uint64
+	BytesSent       uint64
+	BytesRecv       uint64
+	PendingEnvelops int64
+	DeathLetters    uint64
+	MailboxPaused   int64
+	MemoryUsedMB    uint64
+	InboundConns    uint64
+	OutboundConns   uint64
 }
 
 func (*agentTelemetryReply) Encode(w *vivid.Writer, message any) error {
@@ -273,18 +273,18 @@ func (a *consoleAgentActor) OnReceive(ctx vivid.ActorContext) {
 
 	case *agentDrainReq:
 		// clusteradmin.DrainVirtualActors must be invoked outside Actor OnReceive.
-		sender := ctx.Sender()
-		sys := ctx.System()
+		reply, err := ctx.Async().DeferReply(8 * time.Second)
+		if err != nil {
+			ctx.Reply(&agentDrainReply{OK: false, Error: err.Error()})
+			return
+		}
 		go func() {
 			err := a.admin.DrainVirtualActors(6 * time.Second)
-			if sender == nil {
-				return
-			}
 			if err != nil {
-				sys.Tell(sender, &agentDrainReply{OK: false, Error: err.Error()})
+				_ = reply.Reply(&agentDrainReply{OK: false, Error: err.Error()})
 				return
 			}
-			sys.Tell(sender, &agentDrainReply{OK: true})
+			_ = reply.Reply(&agentDrainReply{OK: true})
 		}()
 	}
 }
@@ -298,7 +298,7 @@ type trackedActorSpec struct {
 	Desc        string
 }
 
-type trackedKVKey struct {
+type trackedStoreKey struct {
 	Namespace string
 	Key       string
 }
@@ -324,7 +324,7 @@ type liveAggregator struct {
 	actorOwners   map[string]string
 	actorGens     map[string]uint64
 	actorVisited  map[string][]string
-	trackedKeys   []trackedKVKey
+	trackedKeys   []trackedStoreKey
 	peers         map[string]*peerSample
 	metricsHist   []gateway.MetricSampleDTO
 	cachedJSON    []byte
@@ -339,7 +339,7 @@ func (ag *liveAggregator) cachedSnapshotJSON() ([]byte, bool) {
 	return ag.cachedJSON, true
 }
 
-func newLiveAggregator(clusterName, agentPath string, seeds []string, coordMembers map[uint64]string, actors []trackedActorSpec, keys []trackedKVKey) *liveAggregator {
+func newLiveAggregator(clusterName, agentPath string, seeds []string, coordMembers map[uint64]string, actors []trackedActorSpec, keys []trackedStoreKey) *liveAggregator {
 	seedMap := make(map[string]bool, len(seeds))
 	for _, s := range seeds {
 		seedMap[s] = true
@@ -378,7 +378,7 @@ func (ag *liveAggregator) trackKey(ns, key string, deleted bool) {
 			return
 		}
 	}
-	ag.trackedKeys = append(ag.trackedKeys, trackedKVKey{Namespace: ns, Key: key})
+	ag.trackedKeys = append(ag.trackedKeys, trackedStoreKey{Namespace: ns, Key: key})
 }
 
 func (ag *liveAggregator) pollAllPeers(system vivid.ActorSystem, admin *clusteradmin.Client, observer *gateway.ObserverActor) {
@@ -584,7 +584,7 @@ func (ag *liveAggregator) pollAllPeers(system vivid.ActorSystem, admin *clustera
 		})
 	}
 
-	// Push fresh enriched nodes, coordination, virtual actors & KV records over WS
+	// Push fresh enriched nodes, coordination, virtual actors & shared-store records over WS
 	// and refresh the O(1) pre-serialized HTTP snapshot cache so public reads never touch Raft.
 	coord := gateway.ReadCoordination(admin)
 	enriched := ag.enrich(gateway.SnapshotResponse{
@@ -616,7 +616,6 @@ func (ag *liveAggregator) enrich(base gateway.SnapshotResponse, system vivid.Act
 
 	addrByCoordID := make(map[uint64]string, len(ag.coordMembers))
 	dcByAddr := make(map[string]string, len(base.Nodes))
-	nodeByAddr := make(map[string]gateway.NodeDTO, len(base.Nodes))
 	for id, addr := range ag.coordMembers {
 		addrByCoordID[id] = addr
 	}
@@ -648,13 +647,11 @@ func (ag *liveAggregator) enrich(base gateway.SnapshotResponse, system vivid.Act
 				MessagesPerSec:     p.msgRate,
 				MailboxPausedCount: int(p.reply.MailboxPaused),
 				DeathLettersTotal:  int(p.reply.DeathLetters),
-				CPUPercent:         min(85, 6+p.msgRate/15),
 				MemoryUsedMB:       int(p.reply.MemoryUsedMB),
 				MemoryLimitMB:      96,
 			}
 		}
 		dcByAddr[n.Address] = n.DataCenter
-		nodeByAddr[n.Address] = n
 		enrichedNodes = append(enrichedNodes, n)
 	}
 	sort.Slice(enrichedNodes, func(i, j int) bool { return enrichedNodes[i].Name < enrichedNodes[j].Name })
@@ -666,9 +663,7 @@ func (ag *liveAggregator) enrich(base gateway.SnapshotResponse, system vivid.Act
 		if addr := addrByCoordID[m.NodeID]; addr != "" {
 			m.Address = addr
 			m.DataCenter = dcByAddr[addr]
-			if nd, ok := nodeByAddr[addr]; ok {
-				m.Online = nd.Status == "UP" && nd.Reachability != "UNREACHABLE"
-			}
+			// Gossip 可达性不能代替协调副本的在线或复制确认。
 		}
 	}
 
@@ -703,7 +698,7 @@ func (ag *liveAggregator) enrich(base gateway.SnapshotResponse, system vivid.Act
 	}
 	base.VirtualActors = vas
 
-	// Real Cluster KV records from system.Cluster().Store(ns).Get(...)
+	// Real Cluster Shared Store records from system.Cluster().Store(ns).Get(...)
 	records := make([]gateway.StoreRecordDTO, 0, len(ag.trackedKeys))
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
@@ -841,9 +836,9 @@ func main() {
 	agentPath := agentRef.GetPath()
 	log.Printf("[%s] console-agent registered at %s", clusterName, agentPath)
 
-	// Define real Virtual Actors & initial KV keys for this cluster
+	// Define real Virtual Actors & initial shared-store keys for this cluster
 	trackedActors := defaultActorsForCluster(clusterName)
-	trackedKeys := []trackedKVKey{
+	trackedKeys := []trackedStoreKey{
 		{Namespace: "cluster", Key: "topology/manifest"},
 		{Namespace: "rooms", Key: "lobby-01/state"},
 		{Namespace: "config", Key: "rebalance/policy"},
@@ -859,8 +854,8 @@ func main() {
 			log.Fatalf("spawn observer failed: %v", err)
 		}
 
-		// Seed initial Cluster().Store KV records once Raft quorum is elected
-		go seedRealKVRecords(system, clusterName, dc)
+		// Seed initial Cluster().Store shared-store records once Raft quorum is elected
+		go seedSharedStoreRecords(system, clusterName, dc)
 
 		// Drive genuine cross-node Vivid Virtual Actor Ask messages & aggregate real metrics
 		go func() {
@@ -976,7 +971,7 @@ func defaultActorsForCluster(clusterName string) []trackedActorSpec {
 	}
 }
 
-func seedRealKVRecords(system vivid.ActorSystem, clusterName, dc string) {
+func seedSharedStoreRecords(system vivid.ActorSystem, clusterName, dc string) {
 	time.Sleep(5 * time.Second)
 	seeds := []struct{ ns, key, val string }{
 		{"cluster", "topology/manifest", fmt.Sprintf(`{"cluster":"%s","bootstrapDc":"%s","engine":"vivid-dev"}`, clusterName, dc)},

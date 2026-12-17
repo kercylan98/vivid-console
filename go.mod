@@ -4,7 +4,7 @@ go 1.27
 
 require (
 	github.com/gorilla/websocket v1.5.3
-	github.com/kercylan98/vivid v0.1.5-0.20261216111832-5d04a980c96c
+	github.com/kercylan98/vivid v0.1.5-0.20261217024246-c78229d85f0e
 )
 
 require (

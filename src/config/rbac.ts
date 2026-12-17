@@ -43,7 +43,7 @@ export const ROLE_DEFINITIONS: Record<UserRole, RoleDefinition> = {
     label: '集群运维',
     shortLabel: 'Operator',
     tone: 'up',
-    description: '可执行授权集群内的节点排空、虚拟 Actor 调测迁徙、Raft 晋升与 KV CAS 读写',
+    description: '可执行授权集群内的节点排空、虚拟 Actor 调测迁徙、Raft 晋升与共享存储 CAS 读写',
     permissions: [
       'cluster:read',
       'cluster:manage',
@@ -63,7 +63,7 @@ export const ROLE_DEFINITIONS: Record<UserRole, RoleDefinition> = {
     label: '只读观测',
     shortLabel: 'Viewer',
     tone: 'joining',
-    description: '仅可观测动态拓扑、指标、EventStream 与集群 KV，禁止任何变更与管理指令',
+    description: '仅可观测动态拓扑、指标、EventStream 与集群共享存储，禁止任何变更与管理指令',
     permissions: ['cluster:read', 'store:read', 'users:read'],
   },
 };
@@ -77,8 +77,8 @@ export const PERMISSION_CATALOG: { id: Permission; group: string; label: string 
   { id: 'actor:migrate', group: '虚拟 Actor', label: '触发跨节点再平衡迁徙' },
   { id: 'actor:revoke', group: '虚拟 Actor', label: '执行人工归属撤销恢复' },
   { id: 'coord:promote', group: '协调存储', label: 'Raft ChangeMembers 晋升与替换' },
-  { id: 'store:read', group: '协调存储', label: '只读浏览 Cluster().Store KV' },
-  { id: 'store:write', group: '协调存储', label: '执行 KV Create / CAS / Delete' },
+  { id: 'store:read', group: '协调存储', label: '只读浏览集群共享存储' },
+  { id: 'store:write', group: '协调存储', label: '执行共享存储 Create / CAS / Delete' },
   { id: 'users:read', group: '安全治理', label: '查看成员角色、令牌与审计日志' },
   { id: 'users:manage', group: '安全治理', label: '增删用户、分配角色与签发吊销令牌' },
 ];

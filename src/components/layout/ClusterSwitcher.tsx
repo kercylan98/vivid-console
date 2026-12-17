@@ -135,7 +135,7 @@ export function ClusterSwitcher() {
                       <span>·</span>
                       <span className="font-mono-tabular">{cluster.virtualActors.length} 虚拟体</span>
                       <span>·</span>
-                      <span>{cluster.coordination.quorumHealthy ? '多数派正常' : '多数派降级'}</span>
+                      <span>{cluster.coordination.quorumHealthy === null ? '多数派未验证' : cluster.coordination.quorumHealthy ? '多数派正常' : '多数派降级'}</span>
                     </div>
                   </div>
                   {selected && (

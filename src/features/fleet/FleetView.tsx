@@ -55,6 +55,7 @@ export function FleetView() {
     let totalActors = 0;
     let totalMsg = 0;
     let healthyQuorums = 0;
+    let unknownQuorums = 0;
 
     for (const c of clusters) {
       totalNodes += c.nodes.length;
@@ -62,8 +63,9 @@ export function FleetView() {
       totalActors += c.virtualActors.length;
       totalMsg += c.nodes.reduce((sum, n) => sum + n.runtime.messagesPerSec, 0);
       if (c.coordination.quorumHealthy) healthyQuorums += 1;
+      if (c.coordination.quorumHealthy === null) unknownQuorums += 1;
     }
-    return { upNodes, totalNodes, totalActors, totalMsg, healthyQuorums };
+    return { upNodes, totalNodes, totalActors, totalMsg, healthyQuorums, unknownQuorums };
   }, [clusters]);
 
   return (
@@ -76,7 +78,7 @@ export function FleetView() {
         <MetricChip
           label="受管集群总数"
           value={clusters.length}
-          subvalue={`${totals.healthyQuorums}/${clusters.length} 多数派正常`}
+          subvalue={`${totals.healthyQuorums} 已验证正常 · ${totals.unknownQuorums} 未验证`}
           accent="var(--brand-gold)"
           icon={<Layers className="h-3.5 w-3.5" />}
         />
@@ -220,7 +222,7 @@ export function FleetView() {
                           <div
                             className="font-mono-tabular inline-flex items-center gap-1 font-semibold"
                             style={{
-                              color: cluster.coordination.quorumHealthy
+                              color: cluster.coordination.quorumHealthy === null ? 'var(--text-muted)' : cluster.coordination.quorumHealthy
                                 ? 'var(--status-up)'
                                 : 'var(--status-error)',
                             }}

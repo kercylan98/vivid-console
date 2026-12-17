@@ -30,15 +30,15 @@ type AuthMeResponse struct {
 }
 
 type SnapshotResponse struct {
-	Protocol         string             `json:"protocol"`
-	ClusterName      string             `json:"clusterName"`
-	SnapshotRevision uint64             `json:"snapshotRevision"`
-	Nodes            []NodeDTO          `json:"nodes"`
-	VirtualActors    []VirtualActorDTO  `json:"virtualActors"`
-	Coordination     CoordinationDTO    `json:"coordination"`
-	StoreRecords     []StoreRecordDTO   `json:"storeRecords"`
-	Events           []EventDTO         `json:"events"`
-	MetricsHistory   []MetricSampleDTO  `json:"metricsHistory"`
+	Protocol         string            `json:"protocol"`
+	ClusterName      string            `json:"clusterName"`
+	SnapshotRevision uint64            `json:"snapshotRevision"`
+	Nodes            []NodeDTO         `json:"nodes"`
+	VirtualActors    []VirtualActorDTO `json:"virtualActors"`
+	Coordination     CoordinationDTO   `json:"coordination"`
+	StoreRecords     []StoreRecordDTO  `json:"storeRecords"`
+	Events           []EventDTO        `json:"events"`
+	MetricsHistory   []MetricSampleDTO `json:"metricsHistory"`
 }
 
 type NodeRemotingDTO struct {
@@ -54,13 +54,13 @@ type NodeRemotingDTO struct {
 }
 
 type NodeRuntimeDTO struct {
-	AliveActors        int `json:"aliveActors"`
-	MessagesPerSec     int `json:"messagesPerSec"`
-	MailboxPausedCount int `json:"mailboxPausedCount"`
-	DeathLettersTotal  int `json:"deathLettersTotal"`
-	CPUPercent         int `json:"cpuPercent"`
-	MemoryUsedMB       int `json:"memoryUsedMB"`
-	MemoryLimitMB      int `json:"memoryLimitMB"`
+	AliveActors        int  `json:"aliveActors"`
+	MessagesPerSec     int  `json:"messagesPerSec"`
+	MailboxPausedCount int  `json:"mailboxPausedCount"`
+	DeathLettersTotal  int  `json:"deathLettersTotal"`
+	CPUPercent         *int `json:"cpuPercent"` // nil 表示没有实际 CPU 采样
+	MemoryUsedMB       int  `json:"memoryUsedMB"`
+	MemoryLimitMB      int  `json:"memoryLimitMB"`
 }
 
 type NodeDTO struct {
@@ -99,13 +99,13 @@ type VirtualActorDTO struct {
 }
 
 type CoordinationMemberDTO struct {
-	NodeID     uint64 `json:"nodeId"`
-	Address    string `json:"address"`
-	DataCenter string `json:"dataCenter"`
-	Role       string `json:"role"`
-	IsVoter    bool   `json:"isVoter"`
-	MatchIndex uint64 `json:"matchIndex"`
-	Online     bool   `json:"online"`
+	NodeID     uint64  `json:"nodeId"`
+	Address    string  `json:"address"`
+	DataCenter string  `json:"dataCenter"`
+	Role       string  `json:"role"`
+	IsVoter    bool    `json:"isVoter"`
+	MatchIndex *uint64 `json:"matchIndex"`
+	Online     *bool   `json:"online"`
 }
 
 type CoordinationDTO struct {
@@ -116,10 +116,10 @@ type CoordinationDTO struct {
 	AppliedIndex         uint64                  `json:"appliedIndex"`
 	ConfigurationVersion uint64                  `json:"configurationVersion"`
 	Joint                bool                    `json:"joint"`
-	QuorumHealthy        bool                    `json:"quorumHealthy"`
-	HeartbeatIntervalMs  int                     `json:"heartbeatIntervalMs"`
-	ElectionMinMs        int                     `json:"electionMinMs"`
-	ElectionMaxMs        int                     `json:"electionMaxMs"`
+	QuorumHealthy        *bool                   `json:"quorumHealthy"` // nil 表示未取得多数派可用性的独立证据
+	HeartbeatIntervalMs  *int                    `json:"heartbeatIntervalMs"`
+	ElectionMinMs        *int                    `json:"electionMinMs"`
+	ElectionMaxMs        *int                    `json:"electionMaxMs"`
 	Members              []CoordinationMemberDTO `json:"members"`
 	Replacement          any                     `json:"replacement"`
 }
@@ -145,14 +145,14 @@ type EventDTO struct {
 }
 
 type MetricSampleDTO struct {
-	Timestamp             int64   `json:"timestamp"`
-	MessagesPerSec        int     `json:"messagesPerSec"`
-	RemotingEnvelopsPerSec int    `json:"remotingEnvelopsPerSec"`
-	RemotingBytesPerSec   int     `json:"remotingBytesPerSec"`
-	AliveActors           int     `json:"aliveActors"`
-	PendingEnvelops       int     `json:"pendingEnvelops"`
-	DeathLettersDelta     int     `json:"deathLettersDelta"`
-	CoordinationLatencyMs float64 `json:"coordinationLatencyMs"`
+	Timestamp              int64   `json:"timestamp"`
+	MessagesPerSec         int     `json:"messagesPerSec"`
+	RemotingEnvelopsPerSec int     `json:"remotingEnvelopsPerSec"`
+	RemotingBytesPerSec    int     `json:"remotingBytesPerSec"`
+	AliveActors            int     `json:"aliveActors"`
+	PendingEnvelops        int     `json:"pendingEnvelops"`
+	DeathLettersDelta      int     `json:"deathLettersDelta"`
+	CoordinationLatencyMs  float64 `json:"coordinationLatencyMs"`
 }
 
 type EdgeFlowDelta struct {

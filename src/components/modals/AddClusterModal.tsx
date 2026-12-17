@@ -137,7 +137,7 @@ export function AddClusterModal() {
                 运维管理 (Admin)
               </div>
               <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
-                允许排空、晋升与 KV CAS 写入
+                允许排空、晋升与共享存储 CAS 写入
               </div>
             </div>
           </button>

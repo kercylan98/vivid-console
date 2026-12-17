@@ -33,7 +33,7 @@ export interface NodeRuntimeStats {
   messagesPerSec: number;
   mailboxPausedCount: number;
   deathLettersTotal: number;
-  cpuPercent: number;
+  cpuPercent: number | null;
   memoryUsedMB: number;
   memoryLimitMB: number;
 }

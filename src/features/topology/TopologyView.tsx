@@ -38,9 +38,9 @@ export function TopologyView() {
         />
         <MetricChip
           label="Raft 多数派状态"
-          value={activeCluster.coordination.quorumHealthy ? '健康' : '失衡'}
+          value={activeCluster.coordination.quorumHealthy === null ? '未验证' : activeCluster.coordination.quorumHealthy ? '健康' : '失衡'}
           subvalue={`Term ${activeCluster.coordination.term}`}
-          accent={activeCluster.coordination.quorumHealthy ? 'var(--brand-gold)' : 'var(--status-error)'}
+          accent={activeCluster.coordination.quorumHealthy === null ? 'var(--text-muted)' : activeCluster.coordination.quorumHealthy ? 'var(--brand-gold)' : 'var(--status-error)'}
           icon={<Database className="h-3.5 w-3.5" />}
         />
         <MetricChip

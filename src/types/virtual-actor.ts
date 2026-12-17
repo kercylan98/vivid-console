@@ -17,7 +17,7 @@ export interface VirtualActorRecord {
   targetNodeId?: string | null;
   /** Monotonic activation generation committed by Raft coordination */
   generation: number;
-  /** Persisted snapshot payload size (Vivid cap: 64 KiB) */
+  /** Persisted snapshot payload size; admission limits belong to the cluster configuration. */
   snapshotBytes: number;
   /** Total messages handled across generations */
   messageCount: number;

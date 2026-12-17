@@ -11,8 +11,6 @@ import { useConsole } from '@/store/console-store';
 import type { VirtualActorRecord, VirtualActorStatus } from '@/types/virtual-actor';
 import { formatBytes, formatCompactNumber, formatRelativeTime } from '@/utils/format';
 
-const MAX_SNAPSHOT_BYTES = 64 * 1024; // Vivid virtual-actor.mdx 64 KiB cap
-
 export function VirtualActorsView() {
   const {
     activeCluster,
@@ -119,23 +117,12 @@ export function VirtualActorsView() {
     },
     {
       key: 'snapshot',
-      header: '快照 (64 KiB)',
+      header: '快照大小',
       render: (va) => {
-        const pct = Math.min(100, Math.round((va.snapshotBytes / MAX_SNAPSHOT_BYTES) * 100));
         return (
           <div className="w-24">
             <div className="font-mono-tabular flex justify-between text-[11px]">
               <span style={{ color: 'var(--text-primary)' }}>{formatBytes(va.snapshotBytes)}</span>
-              <span style={{ color: 'var(--text-muted)' }}>{pct}%</span>
-            </div>
-            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full" style={{ backgroundColor: 'var(--bg-subtle)' }}>
-              <div
-                className="h-full rounded-full"
-                style={{
-                  width: `${Math.max(4, pct)}%`,
-                  backgroundColor: pct > 80 ? 'var(--status-error)' : 'var(--brand-gold)',
-                }}
-              />
             </div>
           </div>
         );

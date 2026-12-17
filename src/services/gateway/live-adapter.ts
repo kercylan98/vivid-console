@@ -20,6 +20,14 @@ function cleanBase(url: string): string {
   return url.trim().replace(/\/$/, '');
 }
 
+async function storeResponseError(response: Response, action: string): Promise<Error> {
+  const problem = await response.json().catch(() => null) as { error?: string; outcome?: string } | null;
+  if (problem?.outcome === 'unknown') {
+    return new Error('写入结果未知，请先读取核对，不要直接重试');
+  }
+  return new Error(problem?.error ?? `${action}失败: HTTP ${response.status}`);
+}
+
 /**
  * Production HTTP adapter implementing Vivid Admin Gateway Protocol v1.
  * Enforces client-side read-only guards and passes Bearer tokens cleanly.
@@ -170,7 +178,7 @@ export class LiveVividGatewayAdapter implements ClusterGatewayClient {
     record: Pick<ClusterStoreRecord, 'namespace' | 'key' | 'value' | 'revision'>
   ): Promise<void> {
     if (cluster.gateway.accessMode === 'readonly') {
-      throw new Error('当前集群处于只读模式，禁止写入 KV');
+      throw new Error('当前集群处于只读模式，禁止写入共享存储');
     }
     const res = await fetch(
       `${cleanBase(cluster.gateway.endpointUrl)}/store/${encodeURIComponent(record.namespace)}/${encodeURIComponent(record.key)}`,
@@ -181,7 +189,7 @@ export class LiveVividGatewayAdapter implements ClusterGatewayClient {
       }
     );
     if (!res.ok) {
-      throw new Error(`ClusterStore CAS 写入失败: HTTP ${res.status}`);
+      throw await storeResponseError(res, '共享存储写入');
     }
   }
 
@@ -192,14 +200,14 @@ export class LiveVividGatewayAdapter implements ClusterGatewayClient {
     expectedRevision: number
   ): Promise<void> {
     if (cluster.gateway.accessMode === 'readonly') {
-      throw new Error('当前集群处于只读模式，禁止删除 KV');
+      throw new Error('当前集群处于只读模式，禁止删除共享存储');
     }
     const res = await fetch(
       `${cleanBase(cluster.gateway.endpointUrl)}/store/${encodeURIComponent(namespace)}/${encodeURIComponent(key)}?revision=${expectedRevision}`,
       { method: 'DELETE', headers: buildHeaders(cluster.gateway.authToken) }
     );
     if (!res.ok) {
-      throw new Error(`ClusterStore 删除失败: HTTP ${res.status}`);
+      throw await storeResponseError(res, '共享存储删除');
     }
   }
 }

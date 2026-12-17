@@ -18,8 +18,8 @@ export function QuorumPanel() {
       title="Raft 协调组与多数派配置"
       subtitle="管理 Voter / Learner 角色与 WAL 日志复制进度（成员发现不自动授予投票权）"
       actions={
-        <Badge tone={coordination.quorumHealthy ? 'up' : 'error'} dot mono>
-          {coordination.quorumHealthy
+        <Badge tone={coordination.quorumHealthy === null ? 'gold' : coordination.quorumHealthy ? 'up' : 'error'} dot mono>
+          {coordination.quorumHealthy === null ? '多数派可用性未验证' : coordination.quorumHealthy
             ? `QUORUM OK (${onlineVoters}/${voterCount}, 需 ≥${quorumRequired})`
             : `QUORUM LOST (${onlineVoters}/${voterCount})`}
         </Badge>
@@ -33,7 +33,7 @@ export function QuorumPanel() {
         <CoordStat label="Commit / Applied" value={formatCompactNumber(coordination.commitIndex)} />
         <CoordStat
           label="配置版本 / 心跳"
-          value={`v${coordination.configurationVersion} · ${coordination.heartbeatIntervalMs}ms`}
+          value={`v${coordination.configurationVersion} · ${coordination.heartbeatIntervalMs === null ? '心跳未观测' : `${coordination.heartbeatIntervalMs}ms`}`}
         />
       </div>
 
@@ -46,7 +46,7 @@ export function QuorumPanel() {
         }}
       >
         {coordination.members.map((m) => {
-          const lag = Math.max(0, coordination.commitIndex - m.matchIndex);
+          const lag = m.matchIndex === null ? null : Math.max(0, coordination.commitIndex - m.matchIndex);
           return (
             <div
               key={m.nodeId}
@@ -87,7 +87,7 @@ export function QuorumPanel() {
                     </span>
                   </div>
                   <div className="font-mono-tabular mt-0.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                    MatchIndex: {m.matchIndex.toLocaleString()} · 复制延迟: {lag} 条目
+                    {m.matchIndex === null ? '复制进度未提供' : `MatchIndex: ${m.matchIndex.toLocaleString()} · 复制延迟: ${lag} 条目`}
                   </div>
                 </div>
               </div>
@@ -95,12 +95,12 @@ export function QuorumPanel() {
               <div className="flex items-center gap-2.5">
                 <span
                   className="inline-flex items-center gap-1 text-[11px] font-medium"
-                  style={{ color: m.online ? 'var(--status-up)' : 'var(--status-error)' }}
+                  style={{ color: m.online === null ? 'var(--text-muted)' : m.online ? 'var(--status-up)' : 'var(--status-error)' }}
                 >
-                  {m.online ? <CheckCircle2 className="h-3.5 w-3.5" /> : <XCircle className="h-3.5 w-3.5" />}
-                  {m.online ? '在线' : '离线'}
+                  {m.online === null ? null : m.online ? <CheckCircle2 className="h-3.5 w-3.5" /> : <XCircle className="h-3.5 w-3.5" />}
+                  {m.online === null ? '在线状态未知' : m.online ? '在线' : '离线'}
                 </span>
-                {!m.isVoter && m.online && (
+                {!m.isVoter && m.online !== false && (
                   <Button
                     size="xs"
                     variant="primary"
@@ -127,7 +127,7 @@ export function QuorumPanel() {
       >
         <Database className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--brand-gold)' }} />
         <span>
-          竞选超时窗口 {coordination.electionMinMs}ms – {coordination.electionMaxMs}ms · 联合配置状态：
+          竞选超时窗口 {coordination.electionMinMs === null || coordination.electionMaxMs === null ? '未观测' : `${coordination.electionMinMs}ms – ${coordination.electionMaxMs}ms`} · 联合配置状态：
           {coordination.joint ? '变更进行中 (Joint)' : '稳定 (Stable)'}
         </span>
       </div>

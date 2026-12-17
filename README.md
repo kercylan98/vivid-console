@@ -9,8 +9,8 @@ Official multi-cluster management console and Go Admin Gateway backend for the [
 - **Multi-Cluster Fleet Management**: Register, switch, and monitor multiple independent Vivid logical clusters (`WithActorSystemClusterName`), supporting live HTTP/WebSocket Admin Gateways (`VITE_LIVE_CLUSTERS`) and a local sandbox fallback for UI development.
 - **60fps Fluid Curved-Conduit Topology**: HiDPI Canvas2D visualization of `DataCenter` regions, outward-bowing non-overlapping mesh conduits, continuous gradient light-ribbons (Gossip, Raft, Business Tell/Ask, Migration, Fencing), arrival ripples, graceful `LEAVING → EXITING → REMOVED` draining, and `UNREACHABLE` failover flights.
 - **Nodes & DataCenters**: Strict separation of Gossip `ClusterMemberStatus` and local `ClusterReachability` (including Vivid's local observer `UNKNOWN` semantics), with `DrainVirtualActors` management.
-- **Virtual Actors**: Real-time `VirtualRef(kind, name)` ownership (`LookupOwnership`), monotonic `Generation`, `OnRestoreVirtualState` snapshot size (64 KiB cap), and cross-DC migration tracking.
-- **Coordination (Raft) & Cluster KV Store**: Quorum health, Term / Commit / Applied index, Voter / Learner `ChangeMembers` promotion, and interactive namespace `Cluster().Store` CRUD (`Create` / `CompareAndSwap` / `Delete`).
+- **Virtual Actors**: Real-time `VirtualRef(kind, name)` ownership (`LookupOwnership`), monotonic `Generation`, `OnRestoreVirtualState` persisted snapshot size, and cross-DC migration tracking.
+- **Coordination (Raft) & Cluster Shared Store**: Local Raft observations, Term / Commit / Applied index, Voter / Learner `ChangeMembers` promotion, and interactive namespace `Cluster().Store` CRUD (`Create` / `CompareAndSwap` / `Delete`).
 - **Production-Hardened Go Backend (`github.com/kercylan98/vivid-console/gateway`)**:
   - Open **Vivid Admin Gateway Protocol v1** ([PROTOCOL.md](./PROTOCOL.md)) over HTTP + WebSocket (`/api/v1/stream`).
   - **O(1) Pre-Serialized Snapshot Cache** (`CachedSnapshot`) + `Cache-Control: public, max-age=1` so read bursts never amplify load onto Raft or Actor mailboxes.
@@ -97,3 +97,9 @@ Full specification in [PROTOCOL.md](./PROTOCOL.md):
 - `POST /api/v1/virtual-actors/{kind}/{name}/revoke` — Invokes `admin.RevokeOwnership()`.
 - `POST /api/v1/coordination/promote` — Invokes `admin.ChangeMembers()` to promote a Learner to Voter.
 - `PUT /api/v1/store/{namespace}/{key}` & `DELETE /api/v1/store/{namespace}/{key}?revision=<rev>` — Strong-consistent `Cluster().Store` CAS operations.
+
+## Compatibility checks
+
+The backend targets Go 1.27 and the Vivid commit pinned in `go.mod`. Run `go test ./...`, `go vet ./...` and `pnpm typecheck` before upgrading Vivid. Tests exercise real TCP/WAL shared-store operations, conditional writes/deletes, read-only permissions and unknown write outcomes.
+
+The live Gateway reports an unverified quorum as `null`; a local Leader observation is not authorization for a new operation. Store records are tracked keys, not a complete database listing. Capacity limits belong to the configured Vivid cluster; the UI does not infer them from default constants.

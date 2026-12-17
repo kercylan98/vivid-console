@@ -327,7 +327,7 @@ export function stepClusterSimulation(
       node.remoting.envelopsRecvPerSec = Math.max(20, Math.round(node.runtime.messagesPerSec * 0.55));
       node.remoting.bytesSentTotal += Math.round(node.remoting.envelopsSentPerSec * 410 * dtSec);
       node.remoting.bytesRecvTotal += Math.round(node.remoting.envelopsRecvPerSec * 395 * dtSec);
-      node.runtime.cpuPercent = Math.min(92, Math.max(4, Math.round(node.runtime.cpuPercent + (Math.random() - 0.5) * 3)));
+      node.runtime.cpuPercent = Math.min(92, Math.max(4, Math.round((node.runtime.cpuPercent ?? 0) + (Math.random() - 0.5) * 3)));
     }
   }
 
@@ -736,7 +736,7 @@ export function upsertClusterStoreKey(
       type: 'ClusterStoreUpdatedEvent',
       severity: 'success',
       sourceNode: leader?.name,
-      summary: `${existing ? 'CAS 更新' : '创建'} KV：${namespace}/${key} (rev=${(existing?.revision ?? 0) + 1})`,
+      summary: `${existing ? 'CAS 更新' : '创建'} 共享存储：${namespace}/${key} (rev=${(existing?.revision ?? 0) + 1})`,
       detail: `强一致写入已获 Raft 多数派提交 (${sizeBytes} B)`,
     }),
   };
@@ -758,7 +758,7 @@ export function deleteClusterStoreKey(
     events: pushEvent(cluster.events, {
       type: 'ClusterStoreUpdatedEvent',
       severity: 'warning',
-      summary: `条件删除 KV：${namespace}/${key}`,
+      summary: `条件删除共享存储：${namespace}/${key}`,
       detail: 'Delete(expectedRevision) 经 Raft 多数派提交生效',
     }),
   };

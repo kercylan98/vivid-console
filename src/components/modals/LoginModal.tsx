@@ -93,7 +93,7 @@ export function LoginModal() {
           >
             <Lock className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--brand-gold)' }} />
             <div>
-              公开部署默认以<strong style={{ color: 'var(--text-primary)' }}>只读访客</strong>身份开放观测；所有写接口（排空、归属撤销、Raft 变更、KV 写入）均由服务端强制校验权限并受限流保护。
+              公开部署默认以<strong style={{ color: 'var(--text-primary)' }}>只读访客</strong>身份开放观测；所有写接口（排空、归属撤销、Raft 变更、存储写入）均由服务端强制校验权限并受限流保护。
             </div>
           </div>
 

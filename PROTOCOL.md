@@ -83,7 +83,7 @@ Vivid Console 通过开放、解耦的 **HTTP + WebSocket JSON 协议** 对接�
         "messagesPerSec": 2180,
         "mailboxPausedCount": 0,
         "deathLettersTotal": 0,
-        "cpuPercent": 24,
+        "cpuPercent": null,
         "memoryUsedMB": 412,
         "memoryLimitMB": 4096
       }
@@ -98,10 +98,10 @@ Vivid Console 通过开放、解耦的 **HTTP + WebSocket JSON 协议** 对接�
     "appliedIndex": 284910,
     "configurationVersion": 5,
     "joint": false,
-    "quorumHealthy": true,
-    "heartbeatIntervalMs": 100,
-    "electionMinMs": 1000,
-    "electionMaxMs": 2000,
+    "quorumHealthy": null,
+    "heartbeatIntervalMs": null,
+    "electionMinMs": null,
+    "electionMaxMs": null,
     "members": [],
     "replacement": null
   },
@@ -115,11 +115,20 @@ Vivid Console 通过开放、解耦的 **HTTP + WebSocket JSON 协议** 对接�
 
 | 方法与路径 | 请求体 / 参数 | 对应 Vivid `clusteradmin` / `Store` 操作 |
 | :--- | :--- | :--- |
+| `GET /api/v1/store/{namespace}/{key}` | 无 | `Store.Get` 一致性读取，返回 `exists`、`revision` 和 UTF-8 `value`，不缓存 |
 | `POST /api/v1/nodes/{id}/drain` | 无 | 路由至目标节点执行 `admin.DrainVirtualActors()` 并优雅停止 |
 | `POST /api/v1/virtual-actors/{kind}/{name}/revoke` | 无 | `admin.LookupOwnership(kind, name)` → `admin.RevokeOwnership(expected)` |
 | `POST /api/v1/coordination/promote` | `{"nodeId": 4}` | `admin.Configuration()` → `admin.ChangeMembers(...)` 晋升 Learner 为 Voter |
 | `PUT /api/v1/store/{namespace}/{key}` | `{"value": "...", "expectedRevision": 0}` | `expectedRevision == 0` 调用 `Store.Create`，否则调用 `Store.CompareAndSwap` |
 | `DELETE /api/v1/store/{namespace}/{key}?revision=N` | 查询参数 `revision` | `Store.Delete(ctx, key, revision)` |
+
+共享存储错误区分版本冲突（409）、容量保护（507）、接纳额度（429）与不可用（503）。写入结果未知时返回 503 和 `{"outcome":"unknown","error":"..."}`；调用方须先一致性读取核对，不得直接重试写入。本文的 `value` 是文本编辑接口，不能无损表示任意二进制数据。
+
+`quorumHealthy: null` 表示未取得当前多数派可用性的独立证据；已知 Leader、成员 Up 和本地日志位置均不构成多数派授权。共享存储记录列表只包含网关跟踪的键，不是全群扫描或容量统计。归属撤销要求运维人员已停止或可靠隔离旧所有者，接口不代替隔离动作。
+
+协调成员的 `online` 和 `matchIndex` 没有独立观测来源时同样为 `null`，不将本节点 Commit/Applied 当作每个远端副本的复制进度。
+
+节点 `cpuPercent` 没有进程 CPU 采样时为 `null`；协调心跳与选举窗口未从实际运行配置取得时也为 `null`，不将消息吞吐推算或框架默认常数当作运行期观测。前端对此显示未观测。
 
 ---
 
