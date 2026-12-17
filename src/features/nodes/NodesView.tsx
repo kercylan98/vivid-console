@@ -18,7 +18,7 @@ import { SearchInput } from '@/components/ui/SearchInput';
 import {
   COORDINATION_KIND_META,
   MEMBER_STATUS_META,
-  REACHABILITY_META,
+  nodeReachabilityMeta,
 } from '@/config/status-meta';
 import { useConsole } from '@/store/console-store';
 import type { ClusterMemberStatus, ClusterNode } from '@/types/cluster';
@@ -111,9 +111,9 @@ export function NodesView() {
       key: 'reachability',
       header: '本地可达性',
       render: (node) => {
-        const meta = REACHABILITY_META[node.reachability];
+        const meta = nodeReachabilityMeta(node, activeCluster.localNodeId);
         return (
-          <div className="flex flex-col gap-0.5">
+          <div className="flex flex-col gap-0.5" title={meta.description}>
             <Badge tone={meta.tone} dot mono>
               {meta.shortLabel}
             </Badge>

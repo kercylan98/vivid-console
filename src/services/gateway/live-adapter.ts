@@ -143,14 +143,21 @@ export class LiveVividGatewayAdapter implements ClusterGatewayClient {
     endpointUrl: string,
     authToken?: string
   ): Promise<Partial<ManagedCluster>> {
-    const res = await fetch(`${cleanBase(endpointUrl)}/snapshot`, {
-      headers: buildHeaders(authToken),
-    });
+    const [res, connection] = await Promise.all([
+      fetch(`${cleanBase(endpointUrl)}/snapshot`, {
+        headers: buildHeaders(authToken),
+      }),
+      this.testConnection(endpointUrl, authToken),
+    ]);
     if (!res.ok) {
       throw new Error(`Snapshot 请求失败: HTTP ${res.status}`);
     }
     const data = (await res.json()) as GatewaySnapshotResponse;
     return {
+      // 本机身份来自健康接口，不能从 Leader 角色或 UNKNOWN 可达性推断。
+      localNodeId: connection.ok && typeof connection.health?.localNodeId === 'string'
+        ? connection.health.localNodeId
+        : undefined,
       telemetry: data.telemetry,
       snapshotRevision: data.snapshotRevision ?? 0,
       nodes: Array.isArray(data.nodes) ? data.nodes : [],

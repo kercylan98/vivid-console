@@ -57,6 +57,8 @@ export interface ManagedCluster {
   environment: 'production' | 'staging' | 'development';
   gateway: GatewayConfig;
   settings: ClusterSettings;
+  /** 当前 Admin Gateway 所在节点的启动实例 ID，仅用于标记本机。 */
+  localNodeId?: string;
   snapshotRevision: number;
   nodes: ClusterNode[];
   virtualActors: VirtualActorRecord[];

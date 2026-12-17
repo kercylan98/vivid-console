@@ -1,5 +1,6 @@
 import type {
   ClusterMemberStatus,
+  ClusterNode,
   ClusterReachability,
   NodeCoordinationKind,
 } from '@/types/cluster';
@@ -72,6 +73,23 @@ export const REACHABILITY_META: Record<ClusterReachability, SemanticMeta> = {
     description: '尚未采样、观察已过期，或为本机/已退出记录',
   },
 };
+
+const LOCAL_REACHABILITY_META: SemanticMeta = {
+  label: '本机（网关）',
+  shortLabel: '本机',
+  tone: 'removed',
+  description: '当前 Admin Gateway 所在节点；不对自身进行 Gossip 直连探测，原始可达性为 UNKNOWN。',
+};
+
+export function nodeReachabilityMeta(
+  node: Pick<ClusterNode, 'id' | 'reachability'>,
+  localNodeId?: string
+): SemanticMeta {
+  if (localNodeId && node.id === localNodeId && node.reachability === 'UNKNOWN') {
+    return LOCAL_REACHABILITY_META;
+  }
+  return REACHABILITY_META[node.reachability];
+}
 
 export const COORDINATION_KIND_META: Record<NodeCoordinationKind, SemanticMeta> = {
   leader: {

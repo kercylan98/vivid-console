@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/Button';
 import {
   COORDINATION_KIND_META,
   MEMBER_STATUS_META,
-  REACHABILITY_META,
+  nodeReachabilityMeta,
   VIRTUAL_ACTOR_STATUS_META,
 } from '@/config/status-meta';
 import { useConsole } from '@/store/console-store';
@@ -36,7 +36,7 @@ export function NodeInspector() {
   if (!node) return null;
 
   const statusMeta = MEMBER_STATUS_META[node.status];
-  const reachMeta = REACHABILITY_META[node.reachability];
+  const reachMeta = nodeReachabilityMeta(node, activeCluster.localNodeId);
   const coordMeta = COORDINATION_KIND_META[node.coordinationKind];
   const hostedActors = activeCluster.virtualActors.filter((va) => va.ownerNodeId === node.id);
 
@@ -86,9 +86,11 @@ export function NodeInspector() {
           <Badge tone={statusMeta.tone} dot pulse={node.status === 'LEAVING' || node.status === 'JOINING'} mono>
             {statusMeta.shortLabel}
           </Badge>
-          <Badge tone={reachMeta.tone} dot mono>
-            {reachMeta.shortLabel}
-          </Badge>
+          <span title={reachMeta.description}>
+            <Badge tone={reachMeta.tone} dot mono>
+              {reachMeta.shortLabel}
+            </Badge>
+          </span>
           <Badge tone={coordMeta.tone}>{coordMeta.label}</Badge>
           {node.remoting.tlsEnabled && (
             <Badge tone="gold">
