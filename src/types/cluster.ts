@@ -29,8 +29,14 @@ export interface NodeRemotingStats {
 }
 
 export interface NodeRuntimeStats {
+  sampledAt?: number;
+  windowMs?: number;
+  ratesKnown?: boolean;
+  businessRequestsPerSec?: number | null;
+  businessScope?: string;
+  admissionRejectedPerSec?: number | null;
   aliveActors: number;
-  messagesPerSec: number;
+  internalActorProcessedPerSec: number;
   mailboxPausedCount: number;
   deathLettersTotal: number;
   cpuPercent: number | null;

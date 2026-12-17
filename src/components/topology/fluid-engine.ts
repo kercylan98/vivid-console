@@ -94,6 +94,7 @@ export class TopologyFluidEngine {
    * Injects real-time aggregated EdgeFlowDelta frames received from a Live WebSocket gateway.
    */
   ingestLiveFlow(fromNodeId: string, toNodeId: string, kind: PacketKind, rate: number) {
+    if (!Number.isFinite(rate) || rate <= 0) return;
     const now = performance.now();
     this.liveFlowHints.push({
       fromNodeId,

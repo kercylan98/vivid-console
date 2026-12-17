@@ -45,12 +45,28 @@ export interface ClusterEventItem {
  * Time-series point aligned with github.com/kercylan98/vivid/pkg/metrics.
  */
 export interface MetricSample {
+  source?: 'node_counters';
+  windowStart?: number;
+  windowEnd?: number;
+  sampledNodes?: number;
+  expectedNodes?: number;
+  rateSampledNodes?: number;
+  businessRequestsPerSec?: number | null;
+  businessScope?: string;
+  admissionRejectedPerSec?: number | null;
   timestamp: number;
-  messagesPerSec: number;
+  internalActorProcessedPerSec: number;
   remotingEnvelopsPerSec: number;
   remotingBytesPerSec: number;
   aliveActors: number;
   pendingEnvelops: number;
   deathLettersDelta: number;
-  coordinationLatencyMs: number;
+  coordinationLatencyMs: number | null;
+}
+
+export interface TelemetryObservation {
+  enabled: boolean;
+  intervalMs: number;
+  demoTrafficEnabled: boolean;
+  trafficObservation: 'unknown' | 'observed' | 'no_observed_traffic';
 }

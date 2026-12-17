@@ -1,3 +1,4 @@
+import { hasNodeRate } from '@/utils/telemetry';
 import { useMemo, useState } from 'react';
 import {
   ArrowRightLeft,
@@ -148,7 +149,7 @@ export function NodesView() {
               {vaCount} 虚拟体
             </div>
             <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
-              {node.runtime.aliveActors} 物理 Actor
+              {node.runtime.sampledAt || activeCluster.gateway.mode !== 'live' ? node.runtime.aliveActors : '未知'} 物理 Actor
             </div>
           </div>
         );
@@ -156,15 +157,15 @@ export function NodesView() {
     },
     {
       key: 'load',
-      header: '吞吐 / 内存',
+      header: '内部消息 / 堆',
       align: 'right',
       render: (node) => (
         <div className="font-mono-tabular">
           <div className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-            {formatCompactNumber(node.runtime.messagesPerSec)}/s
+            {!hasNodeRate(node, activeCluster.gateway.mode === 'live') ? '未观测' : `${formatCompactNumber(node.runtime.internalActorProcessedPerSec)}/s`}
           </div>
           <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
-            {node.runtime.memoryUsedMB} / {node.runtime.memoryLimitMB} MB
+            {node.runtime.sampledAt || activeCluster.gateway.mode !== 'live' ? node.runtime.memoryUsedMB : '未知'} / {node.runtime.memoryLimitMB || '未知'} MiB
           </div>
         </div>
       ),

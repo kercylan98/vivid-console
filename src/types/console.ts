@@ -48,6 +48,7 @@ export interface ClusterSettings {
 }
 
 export interface ManagedCluster {
+  telemetry?: import('./telemetry').TelemetryObservation;
   id: string;
   /** Vivid WithActorSystemClusterName */
   name: string;

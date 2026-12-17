@@ -1,3 +1,4 @@
+import { internalProcessing } from '@/utils/telemetry';
 import { Activity, Box, Cpu, Database, Radio, Server } from 'lucide-react';
 import { EventTicker } from '@/components/topology/EventTicker';
 import { NodeInspector } from '@/components/topology/NodeInspector';
@@ -16,7 +17,8 @@ export function TopologyView() {
   const dataCenterCount = new Set(activeCluster.nodes.map((n) => n.dataCenter)).size;
   const activeVAs = activeCluster.virtualActors.filter((va) => va.status === 'ACTIVE').length;
   const migratingVAs = activeCluster.activeFlights.length;
-  const totalMsgPerSec = activeCluster.nodes.reduce((sum, n) => sum + n.runtime.messagesPerSec, 0);
+  const totalMsgPerSec = internalProcessing(activeCluster).value;
+  const rateKnown = internalProcessing(activeCluster).observed > 0;
   const totalAliveActors = activeCluster.nodes.reduce((sum, n) => sum + n.runtime.aliveActors, 0);
 
   return (
@@ -51,9 +53,9 @@ export function TopologyView() {
           icon={<Box className="h-3.5 w-3.5" />}
         />
         <MetricChip
-          label="集群消息吞吐"
-          value={formatCompactNumber(totalMsgPerSec)}
-          subvalue="msg/s"
+          label="内部 Actor 处理"
+          value={rateKnown ? formatCompactNumber(totalMsgPerSec) : '未观测'}
+          subvalue={`内部 msg/s · ${internalProcessing(activeCluster).observed}/${activeCluster.nodes.length} 节点`}
           accent="var(--flow-business)"
           icon={<Activity className="h-3.5 w-3.5" />}
         />
@@ -64,14 +66,19 @@ export function TopologyView() {
           icon={<Cpu className="h-3.5 w-3.5" />}
         />
         <MetricChip
-          label="在途通讯包"
+          label="通讯动画"
           value={activeCluster.packets.length}
-          subvalue="实时流"
+          subvalue={activeCluster.gateway.mode === 'live' ? '按边流量未观测' : '仿真流'}
           accent="var(--flow-gossip)"
           icon={<Radio className="h-3.5 w-3.5" />}
         />
       </div>
 
+      {activeCluster.gateway.mode === 'live' && (
+        <p className="px-4 py-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+          运行时消息含框架、采集与业务；不是业务 TPS。未埋点的协议速率和通信边不推算为动画。
+        </p>
+      )}
       {/* Layer toggles + choreography controls */}
       <TopologyToolbar />
 

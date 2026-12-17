@@ -27,7 +27,7 @@ docker compose -f deploy/docker-compose.yml up -d --build
 - `vivid-primary`（3 机房 `dc-east`/`dc-west`/`dc-south`，5 节点，3 Raft Voter + 2 Worker）：`http://127.0.0.1:19443/api/v1`
 - `vivid-edge`（2 机房 `dc-ap`/`dc-eu`，3 节点，3 Raft Voter）：`http://127.0.0.1:19444/api/v1`
 
-所有 8 个容器均配置了硬资源上限（`mem_limit: 96m`、`cpus: 0.25`、`pids_limit: 128`、日志轮转 `5m × 2`），实测稳态总内存约 `60–80 MiB`。
+所有 8 个容器均配置了硬资源上限（`mem_limit: 96m`、`cpus: 0.25`、`pids_limit: 128`、日志轮转 `5m × 2`）。这些是部署限制，不是本版本的内存实测结果。
 
 ## 3. 实时故障与弹性演练命令
 
@@ -55,3 +55,26 @@ docker compose -f deploy/docker-compose.yml start worker-east-01 worker-west-01
 允许 Console 准备新成员时，还需配置 `VIVID_SHARD_ADMISSION_NODES="4=node-4:9100"`，格式与 `VIVID_COORD_MEMBERS` 相同。运行在管理模式且具备对应权限后，页面才允许单次发送管理命令。该清单限制节点 ID 与广告地址，不等于授予投票权；成员仍须通过准备、启动、接纳和完整角色变更流程。部署程序输出不包含凭据的分片动作审计日志，审计日志的留存由部署方配置。
 
 分片运维接口只面向当前网关的本地副本。若其不是所选分片 Leader，请切换到目标节点网关，不要反复提交相同写请求。结果未知时先读取准备进度与配置核对，故障期间仍遵循各分片的多数派边界。
+
+## 5. 主动采集与演示业务
+
+默认只开启遥测，不自动发送演示业务或写入初始共享存储记录。环境变量独立配置：
+
+| 变量 | 默认值 | 行为 |
+| --- | --- | --- |
+| `VIVID_TELEMETRY_ENABLED` | `true` | 周期向各节点采集计数、查询跟踪身份与键；设为 `false` 停止后台主动采集 |
+| `VIVID_TELEMETRY_INTERVAL` | `1600ms` | 非重叠采集间隔，接受 `100ms..1m`，实际窗口按节点采样时间计算 |
+| `VIVID_DEMO_TRAFFIC_ENABLED` | `false` | 显式启用演示 Virtual Actor 请求和初始共享存储写入 |
+| `VIVID_DEMO_TRAFFIC_INTERVAL` | `900ms` | 演示请求间隔，接受 `100ms..1m`，不重发结果未知的同一请求 |
+
+关闭主动采集不关闭 Gossip、共识、浏览器 HTTP/WS 或用户显式诊断请求；这些仍可能产生内部消息和网络流量。遥测本身同样会增加运行时与 Remoting 计数。
+
+`internalActorProcessedPerSec` 表示全部内部 Actor 处理速率，不能作为业务 TPS。`businessRequestsPerSec` 仅统计 `demo.virtualTick` 处理入口收到的请求，包含保存失败的尝试；未埋点业务不能由总消息量推算。节点窗口、有效速率节点数和采样覆盖随响应返回；首次采样、重启回退与未观测指标不冒充零。没有按边、按协议计数时，`edge_flow.observation` 为 `unknown`，不展示随机 Raft/Gossip/业务动画。
+
+三模式本地 TCP/WAL 核对：
+
+```powershell
+./scripts/check-collection.ps1 -OutputDirectory C:/Temp/vivid-console-collection
+```
+
+输出原始计数、采样窗口与业务确认；它不读取或验证已部署站点，不代表持续负载验收。CLI 单测使用 400ms 采集、200ms 演示间隔和每模式约 3 秒，区别于默认部署间隔。

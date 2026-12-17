@@ -7,13 +7,13 @@ Official multi-cluster management console and Go Admin Gateway backend for the [
 ## Key Capabilities
 
 - **Multi-Cluster Fleet Management**: Register, switch, and monitor multiple independent Vivid logical clusters (`WithActorSystemClusterName`), supporting live HTTP/WebSocket Admin Gateways (`VITE_LIVE_CLUSTERS`) and a local sandbox fallback for UI development.
-- **60fps Fluid Curved-Conduit Topology**: HiDPI Canvas2D visualization of `DataCenter` regions, outward-bowing non-overlapping mesh conduits, continuous gradient light-ribbons (Gossip, Raft, Business Tell/Ask, Migration, Fencing), arrival ripples, graceful `LEAVING → EXITING → REMOVED` draining, and `UNREACHABLE` failover flights.
+- **60fps Fluid Curved-Conduit Topology**: HiDPI Canvas2D visualization of `DataCenter` regions, outward-bowing non-overlapping mesh conduits, gradient light-ribbons for explicitly observed traffic (simulation generates illustrative Gossip, Raft, Business, Migration and Fencing flows), arrival ripples, graceful `LEAVING → EXITING → REMOVED` draining, and `UNREACHABLE` failover flights.
 - **Nodes & DataCenters**: Strict separation of Gossip `ClusterMemberStatus` and local `ClusterReachability` (including Vivid's local observer `UNKNOWN` semantics), with `DrainVirtualActors` management.
 - **Virtual Actors**: Real-time `VirtualRef(kind, name)` ownership (`LookupOwnership`), monotonic `Generation`, `OnRestoreVirtualState` persisted snapshot size, and cross-DC migration tracking.
 - **Coordination (Raft) & Cluster Shared Store**: Local Raft observations, Term / Commit / Applied index, Voter / Learner `ChangeMembers` promotion, and interactive namespace `Cluster().Store` CRUD (`Create` / `CompareAndSwap` / `Delete`).
 - **Production-Hardened Go Backend (`github.com/kercylan98/vivid-console/gateway`)**:
   - Open **Vivid Admin Gateway Protocol v1** ([PROTOCOL.md](./PROTOCOL.md)) over HTTP + WebSocket (`/api/v1/stream`).
-  - **O(1) Pre-Serialized Snapshot Cache** (`CachedSnapshot`) + `Cache-Control: public, max-age=1` so read bursts never amplify load onto Raft or Actor mailboxes.
+  - **O(1) Pre-Serialized Snapshot Cache** (`CachedSnapshot`) + `Cache-Control: public, max-age=1` when a populated cache is available; initial or uncached diagnostics can still query the local runtime.
   - **Per-IP Token Bucket Rate Limiter** (`IPRateLimiter`) & **WebSocket Connection Cap** (`WSConnectionGuard`, global + per-IP).
   - **RBAC + Server-Side Token Auth** (`GET /api/v1/auth/me`, `super_admin` / `operator` / `viewer`, cluster scopes, strict `readonly` enforcement).
 
@@ -78,7 +78,7 @@ pnpm typecheck # Strict TypeScript verification
 pnpm build     # Output static SPA to dist/
 ```
 
-To bind a static build directly to your live Vivid Gateways (zero mock data, guest read-only by default):
+To bind a static build directly to your live Vivid Gateways (gateway-supplied data, guest read-only by default; unavailable measurements stay unknown):
 
 ```bash
 VITE_LIVE_CLUSTERS='[{"id":"prod","name":"vivid-prod","displayName":"vivid-prod","environment":"production","accessMode":"readonly","endpointUrl":"https://api.example.com/vivid/api/v1"}]' \
@@ -103,3 +103,13 @@ Full specification in [PROTOCOL.md](./PROTOCOL.md):
 The backend targets Go 1.27 and the Vivid commit pinned in `go.mod`. Run `go test ./...`, `go vet ./...` and `pnpm typecheck` before upgrading Vivid. Tests exercise real TCP/WAL shared-store operations, conditional writes/deletes, read-only permissions and unknown write outcomes.
 
 The live Gateway reports an unverified quorum as `null`; a local Leader observation is not authorization for a new operation. Store records are tracked keys, not a complete database listing. Capacity limits belong to the configured Vivid cluster; the UI does not infer them from default constants.
+
+## Telemetry scope and demonstration traffic
+
+The reference node does **not** start demo Actor writes or seed shared-store records by default. `VIVID_DEMO_TRAFFIC_ENABLED=true` enables both; `VIVID_DEMO_TRAFFIC_INTERVAL` defaults to `900ms`. Active collection is independent: `VIVID_TELEMETRY_ENABLED` defaults to `true`, and `VIVID_TELEMETRY_INTERVAL` to `1600ms`. Both intervals accept `100ms..1m`. These switches also work with Docker Compose.
+
+`internalActorProcessedPerSec` is a delta of the runtime's complete Actor processing counter, including framework work and telemetry itself; it is not business TPS. Network envelope and byte counters include all Remoting traffic. `businessRequestsPerSec` counts only requests handled at the declared `businessScope` (the reference node instruments `demo.virtualTick`), including attempts whose state save fails. It is not a generic application counter or confirmed-commit rate. Queue samples cover endpoint pending envelopes; admission rejection is counted from actual rejection events.
+
+The first observation and counter resets have no rate (`ratesKnown=false`). Node windows use two timestamps from that node; cluster points sum valid node rates over their respective windows and report coverage, not a globally synchronized window. Stale node rates are excluded by the UI. Uninstrumented business latency, CPU, resource limits and directed protocol traffic are unknown; the gateway never infers Raft/Gossip/business edges from ownership or random callers. Empty animation does not prove no network traffic.
+
+Run `./scripts/check-collection.ps1 -OutputDirectory <outside-repo-path>` for a real local TCP/WAL check of idle/no collection, idle/collection and enabled demonstration modes. It records raw before/after counters, windows, business confirmations and errors. This bounded fixture validates classification; it is not a capacity benchmark or evidence of an external deployment. The browser's built-in simulation remains explicitly marked SIMULATION.

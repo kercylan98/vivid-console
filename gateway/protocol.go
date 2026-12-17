@@ -39,6 +39,15 @@ type SnapshotResponse struct {
 	StoreRecords     []StoreRecordDTO  `json:"storeRecords"`
 	Events           []EventDTO        `json:"events"`
 	MetricsHistory   []MetricSampleDTO `json:"metricsHistory"`
+	Telemetry        *TelemetryDTO     `json:"telemetry,omitempty"`
+}
+
+// TelemetryDTO 描述采集行为；未按边和协议埋点时，流量归因为 unknown。
+type TelemetryDTO struct {
+	Enabled            bool   `json:"enabled"`
+	IntervalMs         int    `json:"intervalMs"`
+	DemoTrafficEnabled bool   `json:"demoTrafficEnabled"`
+	TrafficObservation string `json:"trafficObservation"`
 }
 
 type NodeRemotingDTO struct {
@@ -54,13 +63,19 @@ type NodeRemotingDTO struct {
 }
 
 type NodeRuntimeDTO struct {
-	AliveActors        int  `json:"aliveActors"`
-	MessagesPerSec     int  `json:"messagesPerSec"`
-	MailboxPausedCount int  `json:"mailboxPausedCount"`
-	DeathLettersTotal  int  `json:"deathLettersTotal"`
-	CPUPercent         *int `json:"cpuPercent"` // nil 表示没有实际 CPU 采样
-	MemoryUsedMB       int  `json:"memoryUsedMB"`
-	MemoryLimitMB      int  `json:"memoryLimitMB"`
+	SampledAt                    int64    `json:"sampledAt"`
+	WindowMs                     int64    `json:"windowMs"`
+	RatesKnown                   bool     `json:"ratesKnown"`
+	BusinessRequestsPerSec       *float64 `json:"businessRequestsPerSec"`
+	BusinessScope                string   `json:"businessScope"`
+	AdmissionRejectedPerSec      *float64 `json:"admissionRejectedPerSec"`
+	AliveActors                  int      `json:"aliveActors"`
+	InternalActorProcessedPerSec int      `json:"internalActorProcessedPerSec"`
+	MailboxPausedCount           int      `json:"mailboxPausedCount"`
+	DeathLettersTotal            int      `json:"deathLettersTotal"`
+	CPUPercent                   *int     `json:"cpuPercent"` // nil 表示没有实际 CPU 采样
+	MemoryUsedMB                 int      `json:"memoryUsedMB"`
+	MemoryLimitMB                int      `json:"memoryLimitMB"`
 }
 
 type NodeDTO struct {
@@ -84,6 +99,7 @@ type NodeDTO struct {
 }
 
 type VirtualActorDTO struct {
+	StateObserved       bool     `json:"stateObserved"`
 	ID                  string   `json:"id"`
 	Kind                string   `json:"kind"`
 	Name                string   `json:"name"`
@@ -145,14 +161,23 @@ type EventDTO struct {
 }
 
 type MetricSampleDTO struct {
-	Timestamp              int64   `json:"timestamp"`
-	MessagesPerSec         int     `json:"messagesPerSec"`
-	RemotingEnvelopsPerSec int     `json:"remotingEnvelopsPerSec"`
-	RemotingBytesPerSec    int     `json:"remotingBytesPerSec"`
-	AliveActors            int     `json:"aliveActors"`
-	PendingEnvelops        int     `json:"pendingEnvelops"`
-	DeathLettersDelta      int     `json:"deathLettersDelta"`
-	CoordinationLatencyMs  float64 `json:"coordinationLatencyMs"`
+	Source                       string   `json:"source"`
+	WindowStart                  int64    `json:"windowStart"`
+	WindowEnd                    int64    `json:"windowEnd"`
+	SampledNodes                 int      `json:"sampledNodes"`
+	ExpectedNodes                int      `json:"expectedNodes"`
+	RateSampledNodes             int      `json:"rateSampledNodes"`
+	BusinessRequestsPerSec       *float64 `json:"businessRequestsPerSec"`
+	BusinessScope                string   `json:"businessScope"`
+	AdmissionRejectedPerSec      *float64 `json:"admissionRejectedPerSec"`
+	Timestamp                    int64    `json:"timestamp"`
+	InternalActorProcessedPerSec int      `json:"internalActorProcessedPerSec"`
+	RemotingEnvelopsPerSec       int      `json:"remotingEnvelopsPerSec"`
+	RemotingBytesPerSec          int      `json:"remotingBytesPerSec"`
+	AliveActors                  int      `json:"aliveActors"`
+	PendingEnvelops              int      `json:"pendingEnvelops"`
+	DeathLettersDelta            int      `json:"deathLettersDelta"`
+	CoordinationLatencyMs        *float64 `json:"coordinationLatencyMs"`
 }
 
 type EdgeFlowDelta struct {
@@ -164,6 +189,8 @@ type EdgeFlowDelta struct {
 }
 
 type StreamFrame struct {
+	Telemetry     *TelemetryDTO     `json:"telemetry,omitempty"`
+	Observation   string            `json:"observation,omitempty"`
 	Type          string            `json:"type"` // snapshot_patch | event | edge_flow | va_flight | metrics | ping
 	Revision      uint64            `json:"revision,omitempty"`
 	Nodes         []NodeDTO         `json:"nodes,omitempty"`

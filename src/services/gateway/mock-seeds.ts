@@ -9,7 +9,7 @@ function buildInitialMetrics(baseMsg: number, baseActors: number, baseLatency: n
     const msgs = Math.max(80, Math.round(baseMsg * (1 + wave)));
     samples.push({
       timestamp: now - i * 2000,
-      messagesPerSec: msgs,
+      internalActorProcessedPerSec: msgs,
       remotingEnvelopsPerSec: Math.round(msgs * 0.6),
       remotingBytesPerSec: Math.round(msgs * 380),
       aliveActors: Math.max(16, Math.round(baseActors * (1 + wave * 0.12))),
@@ -83,7 +83,7 @@ export function createInitialClusters(): ManagedCluster[] {
         },
         runtime: {
           aliveActors: 184,
-          messagesPerSec: 2180,
+          internalActorProcessedPerSec: 2180,
           mailboxPausedCount: 0,
           deathLettersTotal: 0,
           cpuPercent: 24,
@@ -120,7 +120,7 @@ export function createInitialClusters(): ManagedCluster[] {
         },
         runtime: {
           aliveActors: 162,
-          messagesPerSec: 1940,
+          internalActorProcessedPerSec: 1940,
           mailboxPausedCount: 0,
           deathLettersTotal: 0,
           cpuPercent: 21,
@@ -157,7 +157,7 @@ export function createInitialClusters(): ManagedCluster[] {
         },
         runtime: {
           aliveActors: 48,
-          messagesPerSec: 620,
+          internalActorProcessedPerSec: 620,
           mailboxPausedCount: 0,
           deathLettersTotal: 0,
           cpuPercent: 11,
@@ -193,7 +193,7 @@ export function createInitialClusters(): ManagedCluster[] {
         },
         runtime: {
           aliveActors: 276,
-          messagesPerSec: 2890,
+          internalActorProcessedPerSec: 2890,
           mailboxPausedCount: 0,
           deathLettersTotal: 1,
           cpuPercent: 36,
@@ -229,7 +229,7 @@ export function createInitialClusters(): ManagedCluster[] {
         },
         runtime: {
           aliveActors: 248,
-          messagesPerSec: 2610,
+          internalActorProcessedPerSec: 2610,
           mailboxPausedCount: 0,
           deathLettersTotal: 0,
           cpuPercent: 32,
@@ -265,7 +265,7 @@ export function createInitialClusters(): ManagedCluster[] {
         },
         runtime: {
           aliveActors: 210,
-          messagesPerSec: 2240,
+          internalActorProcessedPerSec: 2240,
           mailboxPausedCount: 0,
           deathLettersTotal: 0,
           cpuPercent: 28,
@@ -302,7 +302,7 @@ export function createInitialClusters(): ManagedCluster[] {
         },
         runtime: {
           aliveActors: 132,
-          messagesPerSec: 1410,
+          internalActorProcessedPerSec: 1410,
           mailboxPausedCount: 0,
           deathLettersTotal: 0,
           cpuPercent: 19,
@@ -518,7 +518,7 @@ export function createInitialClusters(): ManagedCluster[] {
         fenceProgress: 0,
         createdAt: now - 1000 * 60 * 60 * 24 * 5,
         remoting: { inboundConnections: 4, outboundConnections: 4, envelopsSentPerSec: 640, envelopsRecvPerSec: 625, pendingEnvelops: 2, bytesSentTotal: 1_920_000_000, bytesRecvTotal: 1_880_000_000, rttMs: 6, tlsEnabled: true },
-        runtime: { aliveActors: 96, messagesPerSec: 1120, mailboxPausedCount: 0, deathLettersTotal: 0, cpuPercent: 18, memoryUsedMB: 260, memoryLimitMB: 2048 },
+        runtime: { aliveActors: 96, internalActorProcessedPerSec: 1120, mailboxPausedCount: 0, deathLettersTotal: 0, cpuPercent: 18, memoryUsedMB: 260, memoryLimitMB: 2048 },
       },
       {
         id: 'c2-ap-02',
@@ -537,7 +537,7 @@ export function createInitialClusters(): ManagedCluster[] {
         fenceProgress: 0,
         createdAt: now - 1000 * 60 * 60 * 24 * 5,
         remoting: { inboundConnections: 4, outboundConnections: 4, envelopsSentPerSec: 590, envelopsRecvPerSec: 605, pendingEnvelops: 1, bytesSentTotal: 1_780_000_000, bytesRecvTotal: 1_810_000_000, rttMs: 7, tlsEnabled: true },
-        runtime: { aliveActors: 88, messagesPerSec: 1010, mailboxPausedCount: 0, deathLettersTotal: 0, cpuPercent: 16, memoryUsedMB: 244, memoryLimitMB: 2048 },
+        runtime: { aliveActors: 88, internalActorProcessedPerSec: 1010, mailboxPausedCount: 0, deathLettersTotal: 0, cpuPercent: 16, memoryUsedMB: 244, memoryLimitMB: 2048 },
       },
       {
         id: 'c2-eu-03',
@@ -556,7 +556,7 @@ export function createInitialClusters(): ManagedCluster[] {
         fenceProgress: 0,
         createdAt: now - 1000 * 60 * 60 * 24 * 4,
         remoting: { inboundConnections: 4, outboundConnections: 4, envelopsSentPerSec: 510, envelopsRecvPerSec: 525, pendingEnvelops: 2, bytesSentTotal: 1_410_000_000, bytesRecvTotal: 1_440_000_000, rttMs: 112, tlsEnabled: true },
-        runtime: { aliveActors: 74, messagesPerSec: 890, mailboxPausedCount: 0, deathLettersTotal: 0, cpuPercent: 15, memoryUsedMB: 218, memoryLimitMB: 2048 },
+        runtime: { aliveActors: 74, internalActorProcessedPerSec: 890, mailboxPausedCount: 0, deathLettersTotal: 0, cpuPercent: 15, memoryUsedMB: 218, memoryLimitMB: 2048 },
       },
       {
         id: 'c2-eu-w1',
@@ -574,7 +574,7 @@ export function createInitialClusters(): ManagedCluster[] {
         fenceProgress: 0,
         createdAt: now - 1000 * 60 * 60 * 36,
         remoting: { inboundConnections: 4, outboundConnections: 4, envelopsSentPerSec: 720, envelopsRecvPerSec: 705, pendingEnvelops: 3, bytesSentTotal: 960_000_000, bytesRecvTotal: 940_000_000, rttMs: 114, tlsEnabled: true },
-        runtime: { aliveActors: 118, messagesPerSec: 1340, mailboxPausedCount: 0, deathLettersTotal: 0, cpuPercent: 22, memoryUsedMB: 286, memoryLimitMB: 2048 },
+        runtime: { aliveActors: 118, internalActorProcessedPerSec: 1340, mailboxPausedCount: 0, deathLettersTotal: 0, cpuPercent: 22, memoryUsedMB: 286, memoryLimitMB: 2048 },
       },
       {
         id: 'c2-us-w2',
@@ -592,7 +592,7 @@ export function createInitialClusters(): ManagedCluster[] {
         fenceProgress: 0,
         createdAt: now - 1000 * 60 * 60 * 14,
         remoting: { inboundConnections: 4, outboundConnections: 4, envelopsSentPerSec: 650, envelopsRecvPerSec: 660, pendingEnvelops: 2, bytesSentTotal: 640_000_000, bytesRecvTotal: 655_000_000, rttMs: 96, tlsEnabled: true },
-        runtime: { aliveActors: 102, messagesPerSec: 1190, mailboxPausedCount: 0, deathLettersTotal: 0, cpuPercent: 20, memoryUsedMB: 252, memoryLimitMB: 2048 },
+        runtime: { aliveActors: 102, internalActorProcessedPerSec: 1190, mailboxPausedCount: 0, deathLettersTotal: 0, cpuPercent: 20, memoryUsedMB: 252, memoryLimitMB: 2048 },
       },
     ],
     virtualActors: [

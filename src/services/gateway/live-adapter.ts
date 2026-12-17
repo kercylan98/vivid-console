@@ -151,6 +151,7 @@ export class LiveVividGatewayAdapter implements ClusterGatewayClient {
     }
     const data = (await res.json()) as GatewaySnapshotResponse;
     return {
+      telemetry: data.telemetry,
       snapshotRevision: data.snapshotRevision ?? 0,
       nodes: Array.isArray(data.nodes) ? data.nodes : [],
       virtualActors: Array.isArray(data.virtualActors) ? data.virtualActors : [],

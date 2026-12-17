@@ -88,7 +88,7 @@ func main() {
 
 ## 完整多节点聚合参考实现
 
-如需查看如何通过跨节点 `@console-agent` Actor 采集各节点 `pkg/metrics`、调用 `admin.LookupOwnership` 追踪虚拟 Actor、预序列化 `CachedSnapshot` 并向画布推送 `edge_flow` 实时流光，请直接参考 [deploy/cmd/vivid-node/main.go](../deploy/cmd/vivid-node/main.go)。
+如需查看如何通过跨节点 `@console-agent` Actor 采集各节点 `pkg/metrics`、调用 `admin.LookupOwnership` 追踪虚拟 Actor、预序列化 `CachedSnapshot` 及带范围的指标样本；当前未埋点按边流量，不推算 `edge_flow` 流光，请直接参考 [deploy/cmd/vivid-node/main.go](../deploy/cmd/vivid-node/main.go)。
 
 ## 数据分片管理
 
@@ -107,3 +107,5 @@ OnShardAction: func(event gateway.ShardActionAudit) {
 空允许清单拒绝新增成员；回调未配置时页面明确提示无服务端审计。网关只操作当前节点的所选分片，不自动转发 Leader 或重试写入。准备、接纳、变更、替换与取消的请求格式、未知结果核对以及凭据权限见 [协议说明](../PROTOCOL.md#数据分片观察与管理)。
 
 分片准备请求支持 `dataCenter`，无需预声明未来节点。管理者显式启动并接纳目标后，原持久化替换意图继续追平和联合变更。界面可只读查询迁移计划与本机退出条件；检查不执行排空或停止，也不提供后续修改授权。
+
+指标与演示业务的开关、窗口及空载验证见 [部署指南](../deploy/README.md#5-主动采集与演示业务)。内部 Actor 消息总量含采集开销，不能作为业务 TPS；未观测数据保持未知。

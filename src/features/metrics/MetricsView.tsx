@@ -29,53 +29,86 @@ export function MetricsView() {
     });
   }, [activeCluster.events, query, severity]);
 
+  const live = activeCluster.gateway.mode === 'live';
+  const fresh = latest != null && Date.now() - latest.timestamp <= Math.max(
+    5000, (activeCluster.telemetry?.intervalMs ?? 1600) * 3
+  );
+  const rateKnown = !live || (fresh && (latest?.rateSampledNodes ?? 0) > 0);
+  const sampleKnown = !live || (fresh && (latest?.sampledNodes ?? 0) > 0);
+  const rateHistory = history.filter((sample) => !live || (sample.rateSampledNodes ?? 0) > 0);
+  const sampledHistory = history.filter((sample) => !live || (sample.sampledNodes ?? 0) > 0);
   const charts = [
     {
       metricName: 'messages_processed_total',
-      title: 'Actor 消息处理速率',
-      value: `${formatCompactNumber(latest?.messagesPerSec ?? 0)} /s`,
-      data: history.map((h) => h.messagesPerSec),
+      title: '内部 Actor 消息处理（含采集）',
+      value: rateKnown ? `${formatCompactNumber(latest?.internalActorProcessedPerSec ?? 0)} /s` : '未观测',
+      data: rateHistory.map((sample) => sample.internalActorProcessedPerSec),
       color: 'var(--flow-business)',
     },
     {
       metricName: 'remoting_envelop_sent_total',
       title: '跨节点 Remoting Envelop',
-      value: `${formatCompactNumber(latest?.remotingEnvelopsPerSec ?? 0)} /s`,
-      data: history.map((h) => h.remotingEnvelopsPerSec),
+      value: rateKnown ? `${formatCompactNumber(latest?.remotingEnvelopsPerSec ?? 0)} /s` : '未观测',
+      data: rateHistory.map((sample) => sample.remotingEnvelopsPerSec),
       color: 'var(--flow-gossip)',
     },
     {
       metricName: 'remoting_bytes_sent_total',
       title: 'Remoting 字节吞吐',
-      value: `${formatBytes(latest?.remotingBytesPerSec ?? 0)}/s`,
-      data: history.map((h) => h.remotingBytesPerSec),
+      value: rateKnown ? `${formatBytes(latest?.remotingBytesPerSec ?? 0)}/s` : '未观测',
+      data: rateHistory.map((sample) => sample.remotingBytesPerSec),
       color: 'var(--brand-gold)',
     },
     {
       metricName: 'alive_actor_count',
       title: '集群存活 Actor 数',
-      value: String(latest?.aliveActors ?? 0),
-      data: history.map((h) => h.aliveActors),
+      value: sampleKnown ? String(latest?.aliveActors ?? 0) : '未观测',
+      data: sampledHistory.map((sample) => sample.aliveActors),
       color: 'var(--status-up)',
     },
     {
       metricName: 'remoting_pending_envelops',
       title: '出站待发 Envelop 队列',
-      value: String(latest?.pendingEnvelops ?? 0),
-      data: history.map((h) => h.pendingEnvelops),
+      value: sampleKnown ? String(latest?.pendingEnvelops ?? 0) : '未观测',
+      data: sampledHistory.map((sample) => sample.pendingEnvelops),
       color: 'var(--status-leaving)',
     },
     {
       metricName: 'coordination_storage_duration_seconds',
-      title: '协调存储提交耗时',
-      value: `${(latest?.coordinationLatencyMs ?? 0).toFixed(1)} ms`,
-      data: history.map((h) => h.coordinationLatencyMs),
+      title: '协调存储耗时（未采集时未知）',
+      value: latest?.coordinationLatencyMs == null ? '未观测' : `${latest.coordinationLatencyMs.toFixed(1)} ms`,
+      data: history.flatMap((h) => h.coordinationLatencyMs == null ? [] : [h.coordinationLatencyMs]),
       color: 'var(--brand-gold-soft)',
+    },
+    {
+      metricName: 'business_requests',
+      title: `业务请求（${latest?.businessScope ?? '未埋点'}）`,
+      value: !rateKnown || latest?.businessRequestsPerSec == null
+        ? '未观测' : `${formatCompactNumber(latest.businessRequestsPerSec)}/s`,
+      data: rateHistory.flatMap((sample) => sample.businessRequestsPerSec == null ? [] : [sample.businessRequestsPerSec]),
+      color: 'var(--flow-business)',
+    },
+    {
+      metricName: 'admission_rejected',
+      title: 'Remoting 准入拒绝',
+      value: !rateKnown || latest?.admissionRejectedPerSec == null
+        ? '未观测' : `${formatCompactNumber(latest.admissionRejectedPerSec)}/s`,
+      data: rateHistory.flatMap((sample) => sample.admissionRejectedPerSec == null ? [] : [sample.admissionRejectedPerSec]),
+      color: 'var(--status-error)',
     },
   ];
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto p-4">
+      <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+        {live ? <>
+          主动遥测：{activeCluster.telemetry?.enabled ? '开启' : '关闭或未报告'} ·
+          演示业务：{activeCluster.telemetry?.demoTrafficEnabled ? '开启' : '关闭'} ·
+          有效速率节点 {latest?.rateSampledNodes ?? 0}/{latest?.expectedNodes ?? 0} ·
+          各节点采样窗口并集 {latest?.windowStart || '—'}–{latest?.windowEnd || '—'} ms。
+          采集请求计入内部 Actor 与网络计数，业务请求只包含声明的埋点范围。
+        </> : 'SIMULATION：本页为本地仿真数据。'}
+      </p>
       {/* Live pkg/metrics charts grid */}
       <div className="grid shrink-0 grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
         {charts.map((chart) => (
@@ -98,7 +131,13 @@ export function MetricsView() {
               </span>
             </div>
             <div className="mt-2">
-              <Sparkline data={chart.data} color={chart.color} height={72} label={chart.title} />
+              {chart.data.length >= 2 ? (
+                <Sparkline data={chart.data} color={chart.color} height={72} label={chart.title} />
+              ) : (
+                <div className="flex h-[72px] items-center text-xs" style={{ color: 'var(--text-muted)' }}>
+                  等待至少两个有效样本
+                </div>
+              )}
             </div>
           </div>
         ))}

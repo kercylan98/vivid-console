@@ -173,7 +173,7 @@ function buildClusterFromInput(input: NewClusterInput, explicitId?: string): Man
             },
             runtime: {
               aliveActors: 18,
-              messagesPerSec: 210,
+              internalActorProcessedPerSec: 210,
               mailboxPausedCount: 0,
               deathLettersTotal: 0,
               cpuPercent: 10,
@@ -209,7 +209,7 @@ function buildClusterFromInput(input: NewClusterInput, explicitId?: string): Man
             },
             runtime: {
               aliveActors: 10,
-              messagesPerSec: 140,
+              internalActorProcessedPerSec: 140,
               mailboxPausedCount: 0,
               deathLettersTotal: 0,
               cpuPercent: 8,
@@ -291,7 +291,7 @@ function buildClusterFromInput(input: NewClusterInput, explicitId?: string): Man
       : [
           {
             timestamp: now - 4000,
-            messagesPerSec: 210,
+            internalActorProcessedPerSec: 210,
             remotingEnvelopsPerSec: 120,
             remotingBytesPerSec: 48000,
             aliveActors: 18,
@@ -301,7 +301,7 @@ function buildClusterFromInput(input: NewClusterInput, explicitId?: string): Man
           },
           {
             timestamp: now - 2000,
-            messagesPerSec: 280,
+            internalActorProcessedPerSec: 280,
             remotingEnvelopsPerSec: 160,
             remotingBytesPerSec: 64000,
             aliveActors: 24,
@@ -576,7 +576,9 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
 
       // High-frequency aggregated traffic frames bypass React state and feed the 60fps canvas directly
       if (frame.type === 'edge_flow') {
-        for (const flow of frame.flows) {
+        if (frame.observation !== 'observed') return;
+        for (const flow of frame.flows ?? []) {
+          if (!Number.isFinite(flow.rate) || flow.rate <= 0) continue;
           for (const handler of flowHandlersRef.current) {
             handler(flow.fromNodeId, flow.toNodeId, flow.kind, flow.rate);
           }
@@ -590,6 +592,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
           if (frame.type === 'snapshot_patch') {
             return {
               ...c,
+              telemetry: frame.telemetry ?? c.telemetry,
               snapshotRevision: Math.max(c.snapshotRevision, frame.revision),
               nodes: Array.isArray(frame.nodes) ? frame.nodes : c.nodes,
               virtualActors: Array.isArray(frame.virtualActors) ? frame.virtualActors : c.virtualActors,

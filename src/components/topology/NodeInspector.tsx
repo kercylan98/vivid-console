@@ -1,3 +1,4 @@
+import { hasNodeRate } from '@/utils/telemetry';
 import {
   ArrowRightLeft,
   Flame,
@@ -185,7 +186,7 @@ export function NodeInspector() {
           <InfoRow label="Vivid 运行时版本" value={node.version} mono />
           <InfoRow label="启动加入时间" value={formatRelativeTime(node.createdAt)} mono />
           <InfoRow label="成员版本 (Revision)" value={`v${node.revision}`} mono />
-          <InfoRow label="直连 RTT / 种子" value={`${node.remoting.rttMs} ms · ${node.isSeed ? 'Seed' : 'Peer'}`} mono />
+          <InfoRow label="遥测请求 RTT / 种子" value={`${node.remoting.rttMs} ms · ${node.isSeed ? 'Seed' : 'Peer'}`} mono />
         </div>
 
         {/* Remoting & Runtime metrics */}
@@ -194,21 +195,27 @@ export function NodeInspector() {
             Remoting 与运行时负载
           </h4>
           <div className="grid grid-cols-2 gap-2">
-            <StatBox label="吞吐量" value={`${node.runtime.messagesPerSec} msg/s`} />
+            <StatBox label="内部 Actor 处理" value={!hasNodeRate(node, activeCluster.gateway.mode === 'live') ? '未观测' : `${node.runtime.internalActorProcessedPerSec} msg/s`} />
             <StatBox label="存活 Actor" value={String(node.runtime.aliveActors)} />
             <StatBox
-              label="入/出站 Envelop"
-              value={`${node.remoting.envelopsRecvPerSec}/${node.remoting.envelopsSentPerSec}/s`}
+              label="入/出站信封速率"
+              value={!hasNodeRate(node, activeCluster.gateway.mode === 'live') ? '未观测' : `${node.remoting.envelopsRecvPerSec}/${node.remoting.envelopsSentPerSec}/s`}
             />
             <StatBox
-              label="内存占用"
-              value={`${node.runtime.memoryUsedMB}/${node.runtime.memoryLimitMB} MB`}
+              label="Go 堆 / 资源限额"
+              value={`${node.runtime.memoryUsedMB} / ${node.runtime.memoryLimitMB || '未知'} MiB`}
             />
             <StatBox label="累计发送流量" value={formatBytes(node.remoting.bytesSentTotal)} />
             <StatBox label="待发队列 / 死信" value={`${node.remoting.pendingEnvelops} / ${node.runtime.deathLettersTotal}`} />
           </div>
         </div>
 
+        {activeCluster.gateway.mode === 'live' && (
+          <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+            采样：{node.runtime.sampledAt ? new Date(node.runtime.sampledAt).toLocaleTimeString() : '未观测'} ·
+            窗口 {node.runtime.windowMs || '—'} ms。内部消息含采集开销；未观测的资源限制不推测为默认值。
+          </p>
+        )}
         {/* Hosted Virtual Actors */}
         <div>
           <div className="mb-2 flex items-center justify-between">

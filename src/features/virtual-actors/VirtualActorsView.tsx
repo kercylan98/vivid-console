@@ -122,7 +122,7 @@ export function VirtualActorsView() {
         return (
           <div className="w-24">
             <div className="font-mono-tabular flex justify-between text-[11px]">
-              <span style={{ color: 'var(--text-primary)' }}>{formatBytes(va.snapshotBytes)}</span>
+              <span style={{ color: 'var(--text-primary)' }}>{activeCluster.gateway.mode === 'live' && !va.stateObserved ? '未观测' : formatBytes(va.snapshotBytes)}</span>
             </div>
           </div>
         );
@@ -130,15 +130,15 @@ export function VirtualActorsView() {
     },
     {
       key: 'traffic',
-      header: '消息数',
+      header: '业务观测值',
       align: 'right',
       render: (va) => (
         <div className="font-mono-tabular">
           <div className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-            {formatCompactNumber(va.messageCount)}
+            {activeCluster.gateway.mode === 'live' && !va.stateObserved ? '未观测' : formatCompactNumber(va.messageCount)}
           </div>
           <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
-            {formatRelativeTime(va.lastActiveAt)}
+            {va.lastActiveAt ? formatRelativeTime(va.lastActiveAt) : '无业务时间样本'}
           </div>
         </div>
       ),

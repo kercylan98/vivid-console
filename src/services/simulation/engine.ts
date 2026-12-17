@@ -229,7 +229,7 @@ export function stepClusterSimulation(
 
       const inFlightFromNode = next.activeFlights.some((f) => f.fromNodeId === node.id);
       node.drainProgress = Math.min(1, node.drainProgress + dtSec * (inFlightFromNode ? 0.22 : 0.45));
-      node.runtime.messagesPerSec = Math.max(0, Math.round(node.runtime.messagesPerSec * (1 - dtSec * 0.6)));
+      node.runtime.internalActorProcessedPerSec = Math.max(0, Math.round(node.runtime.internalActorProcessedPerSec * (1 - dtSec * 0.6)));
 
       if (node.drainProgress >= 0.72 && !inFlightFromNode) {
         node.status = 'EXITING';
@@ -251,7 +251,7 @@ export function stepClusterSimulation(
         node.removedAt = now;
         node.revision += 1;
         node.runtime.aliveActors = 0;
-        node.runtime.messagesPerSec = 0;
+        node.runtime.internalActorProcessedPerSec = 0;
         node.remoting.inboundConnections = 0;
         node.remoting.outboundConnections = 0;
         next.snapshotRevision += 1;
@@ -322,9 +322,9 @@ export function stepClusterSimulation(
     // Subtle realistic telemetry oscillation on UP reachable nodes
     if (node.status === 'UP' && node.reachability === 'REACHABLE') {
       const jitter = (Math.random() - 0.5) * 0.08;
-      node.runtime.messagesPerSec = Math.max(40, Math.round(node.runtime.messagesPerSec * (1 + jitter)));
-      node.remoting.envelopsSentPerSec = Math.max(20, Math.round(node.runtime.messagesPerSec * 0.58));
-      node.remoting.envelopsRecvPerSec = Math.max(20, Math.round(node.runtime.messagesPerSec * 0.55));
+      node.runtime.internalActorProcessedPerSec = Math.max(40, Math.round(node.runtime.internalActorProcessedPerSec * (1 + jitter)));
+      node.remoting.envelopsSentPerSec = Math.max(20, Math.round(node.runtime.internalActorProcessedPerSec * 0.58));
+      node.remoting.envelopsRecvPerSec = Math.max(20, Math.round(node.runtime.internalActorProcessedPerSec * 0.55));
       node.remoting.bytesSentTotal += Math.round(node.remoting.envelopsSentPerSec * 410 * dtSec);
       node.remoting.bytesRecvTotal += Math.round(node.remoting.envelopsRecvPerSec * 395 * dtSec);
       node.runtime.cpuPercent = Math.min(92, Math.max(4, Math.round((node.runtime.cpuPercent ?? 0) + (Math.random() - 0.5) * 3)));
@@ -344,7 +344,7 @@ export function stepClusterSimulation(
   // 5. Append metrics sample roughly every 2 seconds
   const lastSample = next.metricsHistory[next.metricsHistory.length - 1];
   if (!lastSample || now - lastSample.timestamp >= 2000) {
-    const totalMsg = next.nodes.reduce((sum, n) => sum + n.runtime.messagesPerSec, 0);
+    const totalMsg = next.nodes.reduce((sum, n) => sum + n.runtime.internalActorProcessedPerSec, 0);
     const totalEnv = next.nodes.reduce((sum, n) => sum + n.remoting.envelopsSentPerSec, 0);
     const totalActors = next.nodes.reduce((sum, n) => sum + n.runtime.aliveActors, 0);
     const pending = next.nodes.reduce((sum, n) => sum + n.remoting.pendingEnvelops, 0);
@@ -358,7 +358,7 @@ export function stepClusterSimulation(
       ...next.metricsHistory.slice(-29),
       {
         timestamp: now,
-        messagesPerSec: totalMsg,
+        internalActorProcessedPerSec: totalMsg,
         remotingEnvelopsPerSec: totalEnv,
         remotingBytesPerSec: totalEnv * 410,
         aliveActors: totalActors,
@@ -413,7 +413,7 @@ export function simulateNodeCrash(cluster: ManagedCluster, nodeId: string): Mana
           ...n,
           reachability: 'UNREACHABLE' as const,
           fenceProgress: 0.05,
-          runtime: { ...n.runtime, messagesPerSec: 0, cpuPercent: 0 },
+          runtime: { ...n.runtime, internalActorProcessedPerSec: 0, cpuPercent: 0 },
           remoting: { ...n.remoting, envelopsSentPerSec: 0, envelopsRecvPerSec: 0 },
         }
       : n
@@ -450,7 +450,7 @@ export function recoverNodeConnection(cluster: ManagedCluster, nodeId: string): 
           createdAt: Date.now(),
           removedAt: undefined,
           revision: n.revision + 1,
-          runtime: { ...n.runtime, messagesPerSec: 260, aliveActors: Math.max(12, n.runtime.aliveActors) },
+          runtime: { ...n.runtime, internalActorProcessedPerSec: 260, aliveActors: Math.max(12, n.runtime.aliveActors) },
         }
       : n
   );
@@ -501,7 +501,7 @@ export function joinNewWorkerNode(cluster: ManagedCluster, input: NewNodeInput):
     },
     runtime: {
       aliveActors: 24,
-      messagesPerSec: 260,
+      internalActorProcessedPerSec: 260,
       mailboxPausedCount: 0,
       deathLettersTotal: 0,
       cpuPercent: 12,

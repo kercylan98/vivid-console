@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import vm from 'node:vm';
+import ts from 'typescript';
+
+const source = await readFile(new URL('../src/utils/telemetry.ts', import.meta.url), 'utf8');
+const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+const exports = {};
+vm.runInNewContext(compiled, { exports, Date, Number, Math });
+const now = Date.now();
+const node = {runtime:{internalActorProcessedPerSec:120, sampledAt:now, windowMs:1600,ratesKnown:true}};
+assert.equal(exports.hasNodeRate(node,true,now),true);
+assert.equal(exports.hasNodeRate(node,true,now+10_000),false,'old sample is not current throughput');
+assert.equal(exports.hasNodeRate({runtime:{...node.runtime,ratesKnown:false}},true,now),false,'first observation has no rate');
+assert.equal(exports.hasNodeRate({runtime:{internalActorProcessedPerSec:NaN}},false,now),false);
+const cluster={gateway:{mode:'live'},nodes:[node,{runtime:{internalActorProcessedPerSec:9000,ratesKnown:false}}]};
+const total=exports.internalProcessing(cluster);
+assert.equal(total.value,120);
+assert.equal(total.observed,1);
+assert.equal(total.expected,2);
+console.log('Telemetry scope, missing rates, stale windows and partial coverage checks passed.');

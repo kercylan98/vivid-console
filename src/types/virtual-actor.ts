@@ -6,6 +6,8 @@ export type MigrationReason = 'drain' | 'rebalance' | 'failover';
  * Mirrors Vivid VirtualRef(kind, name) + VirtualActivation + OnRestoreVirtualState.
  */
 export interface VirtualActorRecord {
+  /** True only when business state/count was observed, independently of ownership. */
+  stateObserved?: boolean;
   /** Canonical key: `${kind}/${name}` */
   id: string;
   kind: string;

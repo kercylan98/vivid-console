@@ -1,6 +1,6 @@
 import type { ClusterNode } from '@/types/cluster';
 import type { ClusterStoreRecord, CoordinationState } from '@/types/coordination';
-import type { ClusterEventItem, MetricSample, PacketKind } from '@/types/telemetry';
+import type { ClusterEventItem, MetricSample, PacketKind, TelemetryObservation } from '@/types/telemetry';
 import type { VirtualActorFlight, VirtualActorRecord } from '@/types/virtual-actor';
 
 /**
@@ -27,6 +27,7 @@ export interface GatewayAuthMeResponse {
 }
 
 export interface GatewaySnapshotResponse {
+  telemetry?: TelemetryObservation;
   protocol: string;
   clusterName: string;
   snapshotRevision: number;
@@ -53,6 +54,7 @@ export interface EdgeFlowDelta {
 export type GatewayStreamFrame =
   | {
       type: 'snapshot_patch';
+      telemetry?: TelemetryObservation;
       revision: number;
       nodes?: ClusterNode[];
       virtualActors?: VirtualActorRecord[];
@@ -65,6 +67,7 @@ export type GatewayStreamFrame =
     }
   | {
       type: 'edge_flow';
+      observation: 'unknown' | 'observed' | 'no_observed_traffic';
       windowMs: number;
       flows: EdgeFlowDelta[];
     }

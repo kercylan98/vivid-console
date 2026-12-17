@@ -1,3 +1,4 @@
+import { internalProcessing } from '@/utils/telemetry';
 import { useMemo, useState } from 'react';
 import {
   Activity,
@@ -61,7 +62,7 @@ export function FleetView() {
       totalNodes += c.nodes.length;
       upNodes += c.nodes.filter((n) => n.status === 'UP' && n.reachability !== 'UNREACHABLE').length;
       totalActors += c.virtualActors.length;
-      totalMsg += c.nodes.reduce((sum, n) => sum + n.runtime.messagesPerSec, 0);
+      totalMsg += internalProcessing(c).value;
       if (c.coordination.quorumHealthy) healthyQuorums += 1;
       if (c.coordination.quorumHealthy === null) unknownQuorums += 1;
     }
@@ -94,8 +95,8 @@ export function FleetView() {
           icon={<Box className="h-3.5 w-3.5" />}
         />
         <MetricChip
-          label="舰队总吞吐量"
-          value={`${formatCompactNumber(totals.totalMsg)}/s`}
+          label="内部 Actor 总处理"
+          value={clusters.some(c=>internalProcessing(c).observed>0) ? `${formatCompactNumber(totals.totalMsg)}/s（已采集节点）` : '未观测'}
           accent="var(--flow-business)"
           icon={<Activity className="h-3.5 w-3.5" />}
         />
@@ -163,7 +164,7 @@ export function FleetView() {
                   (n) => n.status === 'UP' && n.reachability !== 'UNREACHABLE'
                 ).length;
                 const dcs = Array.from(new Set(cluster.nodes.map((n) => n.dataCenter)));
-                const msgRate = cluster.nodes.reduce((s, n) => s + n.runtime.messagesPerSec, 0);
+                const msgRate = internalProcessing(cluster).value;
 
                 return (
                   <div
@@ -233,10 +234,10 @@ export function FleetView() {
                         </div>
                         <div>
                           <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
-                            消息吞吐
+                            内部消息处理
                           </div>
                           <div className="font-mono-tabular font-semibold" style={{ color: 'var(--flow-business)' }}>
-                            {formatCompactNumber(msgRate)}/s
+                            {internalProcessing(cluster).observed ? `${formatCompactNumber(msgRate)}/s · ${internalProcessing(cluster).observed}/${cluster.nodes.length}节点` : '未观测'}
                           </div>
                         </div>
                       </div>

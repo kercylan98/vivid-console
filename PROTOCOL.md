@@ -80,7 +80,13 @@ Vivid Console 通过开放、解耦的 **HTTP + WebSocket JSON 协议** 对接�
       },
       "runtime": {
         "aliveActors": 184,
-        "messagesPerSec": 2180,
+        "sampledAt": 1765801200000,
+        "windowMs": 1600,
+        "ratesKnown": true,
+        "internalActorProcessedPerSec": 2180,
+        "businessRequestsPerSec": null,
+        "businessScope": "demo.virtualTick",
+        "admissionRejectedPerSec": 0,
         "mailboxPausedCount": 0,
         "deathLettersTotal": 0,
         "cpuPercent": null,
@@ -191,11 +197,13 @@ Vivid Console 通过开放、解耦的 **HTTP + WebSocket JSON 协议** 对接�
 }
 ```
 
-### 3.3 边缘流量聚合帧 (`edge_flow`) — 驱动 60fps 流光动画
-建议每 `250ms–500ms` 汇总每个定向边 `(fromNodeId, toNodeId, kind)` 的消息速率并推送：
+### 3.3 边缘流量聚合帧 (`edge_flow`)
+
+仅以实际按边/协议记录的计数生成 `observation: "observed"` 流量。已测量窗口为空时使用 `no_observed_traffic`，没有埋点则使用 `unknown`；未知不能以固定值、随机端点、成员关系或 Actor 归属推算流量。参考节点未提供该埋点，因此发送 `unknown`，前端不播放伪造流光。以下仅为协议格式示例：
 ```json
 {
   "type": "edge_flow",
+  "observation": "observed",
   "windowMs": 400,
   "flows": [
     { "fromNodeId": "node-east-01-a91f", "toNodeId": "node-west-02-b40c", "kind": "raft", "rate": 20 },
@@ -228,7 +236,7 @@ Vivid Console 通过开放、解耦的 **HTTP + WebSocket JSON 协议** 对接�
 
 ### 3.5 时序指标点 (`metrics`) 与心跳 (`ping` / `pong`)
 ```json
-{ "type": "metrics", "sample": { "timestamp": 1765801200000, "messagesPerSec": 12400, "remotingEnvelopsPerSec": 7400, "remotingBytesPerSec": 3020000, "aliveActors": 1260, "pendingEnvelops": 6, "deathLettersDelta": 0, "coordinationLatencyMs": 4.8 } }
+{ "type": "metrics", "sample": { "timestamp": 1765801200000, "internalActorProcessedPerSec": 12400, "remotingEnvelopsPerSec": 7400, "remotingBytesPerSec": 3020000, "aliveActors": 1260, "pendingEnvelops": 6, "deathLettersDelta": 0, "coordinationLatencyMs": null, "source": "node_counters", "rateSampledNodes": 2, "sampledNodes": 2, "expectedNodes": 2, "windowStart": 1765801198400, "windowEnd": 1765801200000, "businessRequestsPerSec": null, "admissionRejectedPerSec": 0 } }
 { "type": "ping", "ts": 1765801200000 }
 ```
 客户端收到 `ping` 自动回 `{"type":"pong","ts":...}`。
@@ -245,3 +253,17 @@ Vivid Console 通过开放、解耦的 **HTTP + WebSocket JSON 协议** 对接�
 ### 在线扩容诊断
 
 `POST /shards/{id}/prepare` 增加 `dataCenter`，随新节点地址持久化登记地域；目标启动地域须匹配Bootstrap。`GET /shards/{id}/migration?oldId=A&targetId=B`返回同一安全完成点的替换计划、下一步与阻塞原因，始终剔除Bootstrap凭据。`GET /shards/retirement`汇总本网关节点全部副本及虚拟排空状态；两接口要求cluster:read，不执行修改，不解锁未知管理请求。
+
+## 5. 指标口径与采集元数据
+
+- `internalActorProcessedPerSec` 来自 `messages_processed_total` 的差值，包含内部 Actor、框架协议与采集开销，不是业务 TPS。
+- `businessRequestsPerSec` 为可空值，仅由真实业务处理边界计数；`businessScope` 声明范围，参考节点只统计 `demo.virtualTick`，包含保存失败尝试，不表示提交数。
+- `remotingEnvelopsPerSec` 与 `remotingBytesPerSec` 为本地发送计数速率，包含全部 Remoting 流量，跨节点相加不表示独立业务请求数。
+- `admissionRejectedPerSec` 来自实际准入拒绝事件；`pendingEnvelops` 为端点队列采样，不是全部入口或业务邮箱积压。
+- `coordinationLatencyMs` 没有实际测量时为 `null`。`memoryLimitMB=0` 表示未观测限制；连接建立计数是启动后累计值，不是当前活动连接数。
+
+每个节点的 `runtime` 返回 `sampledAt`（Unix ms）、`windowMs`、`ratesKnown`、`businessScope`。首次观察、计数回退或节点重启没有速率依据，`ratesKnown=false`，前端显示未观测。聚合 `metrics` 还返回 `source: "node_counters"`、`sampledNodes`、`expectedNodes`、`rateSampledNodes`、`windowStart/windowEnd`；后两项是各节点窗口并集，不保证节点时钟同步，缺少节点不能视为零负载。
+
+快照和 `snapshot_patch.telemetry` 声明 `enabled`、`intervalMs`、`demoTrafficEnabled`、`trafficObservation`。参考节点默认遥测开启、1600ms间隔，演示写入关闭；分别由 `VIVID_TELEMETRY_ENABLED` 与 `VIVID_DEMO_TRAFFIC_ENABLED` 控制。关闭采集不关闭底层集群协议或用户显式查询。保留上次样本时必须保留原采样时间，不能冒充当前值。
+
+Virtual Actor 的 `stateObserved=false` 表示仅取得归属，不能把默认 `snapshotBytes/messageCount/lastActiveAt` 当成状态测量；演示业务确认后可标记该范围的状态观察。
