@@ -104,6 +104,12 @@ func TestGateway_ShardScopePermissionsAndAdmission(t *testing.T) {
 	if w := call(h, "GET", "/api/v1/shards", "", "other"); w.Code != 403 {
 		t.Fatalf("cluster scope read: %d", w.Code)
 	}
+	if w := call(h, "GET", "/api/v1/shards/retirement", "", "other"); w.Code != 403 {
+		t.Fatalf("cluster scope retirement: %d", w.Code)
+	}
+	if w := call(h, "GET", "/api/v1/shards/retirement", "", "viewer"); w.Code != 200 || !strings.Contains(w.Body.String(), `"ReadyToStop":false`) {
+		t.Fatalf("retirement must expose blockers without stopping: %d %s", w.Code, w.Body.String())
+	}
 	readonly := config
 	readonly.AccessMode = AccessModeReadOnly
 	if w := call(NewHandler(readonly), "POST", "/api/v1/shards/0/prepare", `{"nodeId":4}`, "admin"); w.Code != 403 {
@@ -152,10 +158,17 @@ func TestGateway_ShardScopePermissionsAndAdmission(t *testing.T) {
 	if w := call(h, "POST", "/api/v1/shards/0/prepare", fmt.Sprintf(`{"group":%q,"nodeId":4,"address":%q}`, directory[1].Group, address), "admin"); w.Code != 409 {
 		t.Fatalf("cross group accepted: %d", w.Code)
 	}
-	valid := fmt.Sprintf(`{"group":%q,"nodeId":4,"address":%q}`, directory[0].Group, address)
+	valid := fmt.Sprintf(`{"group":%q,"nodeId":4,"address":%q,"dataCenter":"new-region"}`, directory[0].Group, address)
 	w = call(h, "POST", "/api/v1/shards/0/prepare", valid, "admin")
 	if w.Code != 200 {
 		t.Fatalf("prepare: %d %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), `"DataCenter":"new-region"`) {
+		t.Fatalf("committed region missing: %s", w.Body.String())
+	}
+	w = call(h, "GET", "/api/v1/shards/0/migration?oldId=1&targetId=4", "", "viewer")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"NextAction":"declare_replacement"`) || strings.Contains(w.Body.String(), `"Digest"`) {
+		t.Fatalf("migration plan must not leak bootstrap credentials: %d %s", w.Code, w.Body.String())
 	}
 	// 已有预留也不能绕过新网关撤销的接纳允许清单。
 	revoked := config

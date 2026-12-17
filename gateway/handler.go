@@ -110,6 +110,8 @@ func (h *Handler) registerRoutes() {
 	h.mux.HandleFunc("POST /api/v1/coordination/promote", h.requirePermission(PermCoordPromote, h.handlePromoteLearner))
 	h.mux.HandleFunc("GET /api/v1/shards", h.requirePermission(PermClusterRead, h.handleShards))
 	h.mux.HandleFunc("GET /api/v1/shards/locate", h.requirePermission(PermClusterRead, h.handleLocateShard))
+	h.mux.HandleFunc("GET /api/v1/shards/retirement", h.requirePermission(PermClusterRead, h.handleRetirement))
+	h.mux.HandleFunc("GET /api/v1/shards/{id}/migration", h.requirePermission(PermClusterRead, h.handleMigrationPlan))
 	h.mux.HandleFunc("GET /api/v1/shards/{id}", h.requirePermission(PermClusterRead, h.handleObserveShard))
 	h.mux.HandleFunc("GET /api/v1/shards/{id}/check", h.requirePermission(PermClusterRead, h.handleCheckShard))
 	h.mux.HandleFunc("GET /api/v1/shards/{id}/nodes/{nodeId}", h.requirePermission(PermClusterRead, h.handleShardNode))

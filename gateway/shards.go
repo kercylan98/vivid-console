@@ -124,6 +124,46 @@ func (h *Handler) handleCheckShard(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"check": check, "error": errorText(checkErr)})
 }
 
+func (h *Handler) handleMigrationPlan(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	shard, _, err := h.selectedShard(r)
+	oldID, oldErr := strconv.ParseUint(r.URL.Query().Get("oldId"), 10, 64)
+	targetID, targetErr := strconv.ParseUint(r.URL.Query().Get("targetId"), 10, 64)
+	if err != nil || oldErr != nil || targetErr != nil || oldID == 0 || targetID == 0 || oldID == targetID {
+		writeJSON(w, 400, map[string]string{"error": "select distinct valid source and target members"})
+		return
+	}
+	plan, err := shard.PlanMigration(oldID, targetID, 2*time.Second)
+	// 迁移计划只提供操作依据；启动凭据仍只能通过显式受权的节点查询获取。
+	if plan.Target != nil {
+		plan.Target.Bootstrap = nil
+	}
+	if plan.Observation.Preparation != nil {
+		plan.Observation.Preparation.Bootstrap = nil
+	}
+	if err != nil {
+		writeJSON(w, 503, map[string]any{"error": err.Error(), "plan": plan})
+		return
+	}
+	writeJSON(w, 200, plan)
+}
+
+func (h *Handler) handleRetirement(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if h.cfg.Admin == nil {
+		writeJSON(w, 503, map[string]string{"error": "cluster administration unavailable"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	report, err := h.cfg.Admin.Retirement(ctx)
+	if err != nil {
+		writeJSON(w, 503, map[string]any{"error": err.Error(), "retirement": report})
+		return
+	}
+	writeJSON(w, 200, report)
+}
+
 func (h *Handler) handleShardNode(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	shard, _, err := h.selectedShard(r)
@@ -153,6 +193,7 @@ type shardActionRequest struct {
 	Group            string   `json:"group"`
 	NodeID           uint64   `json:"nodeId"`
 	Address          string   `json:"address"`
+	DataCenter       string   `json:"dataCenter"`
 	ExpectedVersion  uint64   `json:"expectedVersion"`
 	Voters           []uint64 `json:"voters"`
 	Learners         []uint64 `json:"learners"`
@@ -205,7 +246,7 @@ func (h *Handler) handleShardAction(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 403, map[string]string{"error": "node ID and address are not in the gateway admission allowlist"})
 			return
 		}
-		result, err = shard.PrepareNode(clusteradmin.NodeRequest{ID: body.NodeID, Address: address}).Result()
+		result, err = shard.PrepareNode(clusteradmin.NodeRequest{ID: body.NodeID, Address: address, DataCenter: body.DataCenter}).Result()
 	case "add":
 		if !h.allowedShardNode(shard, body.NodeID) {
 			writeJSON(w, 403, map[string]string{"error": "node is not admitted by this gateway allowlist"})

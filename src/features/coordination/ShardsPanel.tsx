@@ -40,6 +40,7 @@ export function ShardsPanel() {
   const [action, setAction] = useState<ShardAction>('prepare');
   const [node, setNode] = useState('');
   const [address, setAddress] = useState('');
+  const [dataCenter, setDataCenter] = useState('');
   const [old, setOld] = useState('');
   const [voters, setVoters] = useState('');
   const [learners, setLearners] = useState('');
@@ -49,6 +50,8 @@ export function ShardsPanel() {
   const [result, setResult] = useState('');
   const [unknown, setUnknown] = useState(false);
   const [progressRead, setProgressRead] = useState(false);
+  const [plan, setPlan] = useState('');
+  const [retirement, setRetirement] = useState('');
   const generation = useRef(0);
   const live = activeCluster.gateway.mode === 'live';
   const writable = live && !isReadOnly && can('coord:promote', activeCluster.name);
@@ -58,7 +61,7 @@ export function ShardsPanel() {
   // 切换集群使所有在途结果失效，不能把另一个集群的观测发布到当前页面。
   useEffect(() => {
     const current = ++generation.current;
-    setDirectory(null); setSelected(null); setDetail(null); setCheck(null); setError(''); setResult(''); setRouteResult(null); setUnknown(false); setExecuting(false); setChecking(false); setLocating(false);
+    setDirectory(null); setSelected(null); setDetail(null); setCheck(null); setError(''); setResult(''); setRouteResult(null); setUnknown(false); setExecuting(false); setChecking(false); setLocating(false); setPlan(''); setRetirement('');
     if (!live) return;
     setLoading(true);
     void liveGatewayAdapter.fetchShards(activeCluster).then((data) => {
@@ -87,7 +90,7 @@ export function ShardsPanel() {
   }
 
   useEffect(() => {
-    setDetail(null); setCheck(null); setResult(''); setConfirmed(false); setCancelReplacement(false); setExecuting(false); setChecking(false); setLocating(false); setProgressRead(false);
+    setDetail(null); setCheck(null); setResult(''); setConfirmed(false); setCancelReplacement(false); setExecuting(false); setChecking(false); setLocating(false); setProgressRead(false); setPlan('');
     try { setUnknown(window.sessionStorage.getItem(pendingKey) === 'unknown'); } catch { setUnknown(false); }
     if (selected !== null && live) { generation.current++; void refresh(selected); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -124,7 +127,7 @@ export function ShardsPanel() {
     try {
       let body: ShardActionBody;
       switch (action) {
-        case 'prepare': body = { nodeId: numberID(node), address }; break;
+        case 'prepare': body = { nodeId: numberID(node), address, dataCenter }; break;
         case 'add': body = { nodeId: numberID(node) }; break;
         case 'replace': {
           const revision = detail?.configuration.Replacement?.Revision ?? 0;
@@ -175,6 +178,25 @@ export function ShardsPanel() {
     } catch (err) { if (generation.current === current) setResult(message(err)); }
   }
 
+  async function queryPlan() {
+    if (selected === null) return;
+    const current = generation.current;
+    setPlan('查询中');
+    try {
+      const data = await liveGatewayAdapter.migrationPlan(activeCluster, selected, numberID(old), numberID(node));
+      if (generation.current === current) setPlan(JSON.stringify(data, null, 2));
+    } catch (err) { if (generation.current === current) setPlan(message(err)); }
+  }
+
+  async function queryRetirement() {
+    const current = generation.current;
+    setRetirement('查询中');
+    try {
+      const data = await liveGatewayAdapter.retirement(activeCluster);
+      if (generation.current === current) setRetirement(JSON.stringify(data, null, 2));
+    } catch (err) { if (generation.current === current) setRetirement(message(err)); }
+  }
+
   const observed = detail?.observation;
   const replacement = detail?.configuration.Replacement;
   return <Panel title="业务数据分片" subtitle="独立 Raft 组 · 本网关本地采样 · 业务使用方式保持不变" bodyClassName="space-y-4 p-4" actions={<Badge tone={live ? 'gold' : 'joining'}>{live ? 'LIVE / 本地观察' : 'SIMULATION / 无真实分片数据'}</Badge>}>
@@ -187,6 +209,7 @@ export function ShardsPanel() {
         <Button type="submit" disabled={locating || !first || !second} icon={<LocateFixed className="size-3.5" />}>只读定位</Button>
       </form>
       {routeResult && <p className="break-all text-xs" style={{ color: 'var(--brand-gold)' }}>定位结果：分片 {routeResult.ID} · {routeResult.Group}。固定映射结果不创建 Actor、不读取业务值。</p>}
+      <div className="space-y-2 text-xs"><Button onClick={() => void queryRetirement()}>只读检查本网关节点退出条件</Button><p style={{ color: 'var(--text-muted)' }}>汇总本机副本与虚拟 Actor 排空状态；检查不会排空或停止节点，也不授予后续关机权限。</p>{retirement && <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all">{retirement}</pre>}</div>
       <div className="flex flex-wrap gap-2">
         {directory?.shards.map((item) => <button type="button" key={item.ID} onClick={() => setSelected(item.ID)} className="rounded-lg border px-3 py-2 text-left text-xs" style={{ ...field, borderColor: selected === item.ID ? 'var(--brand-gold)' : 'var(--border-subtle)' }}>
           <strong>分片 {item.ID}</strong> <span className="ml-2" style={{ color: 'var(--text-muted)' }}>{item.Local ? '本地副本' : '本地未托管'}</span>
@@ -224,12 +247,14 @@ export function ShardsPanel() {
           <div className="flex flex-wrap gap-2"><select aria-label="管理动作" value={action} onChange={(e) => { setAction(e.target.value as ShardAction); setConfirmed(false); setCancelReplacement(false); }} className={inputClass} style={field}><option value="prepare">准备新成员</option><option value="add">接纳为 Learner</option><option value="change">变更完整角色配置</option><option value="replace">声明成员替换</option></select>
             {action !== 'change' && !cancelReplacement && <input aria-label="目标节点编号" className={inputClass} style={field} placeholder="目标节点 ID" value={node} onChange={(e) => { setNode(e.target.value); setConfirmed(false); }} />}
             {action === 'prepare' && <input aria-label="目标广告地址" className={`${inputClass} flex-1`} style={field} placeholder="允许清单中的 host:port" value={address} onChange={(e) => { setAddress(e.target.value); setConfirmed(false); }} />}
+            {action === 'prepare' && <input aria-label="目标地域" className={inputClass} style={field} placeholder="新节点地域，如 west" value={dataCenter} onChange={(e) => { setDataCenter(e.target.value); setConfirmed(false); }} />}
             {action === 'replace' && !cancelReplacement && <input aria-label="被替换节点编号" className={inputClass} style={field} placeholder="旧节点 ID" value={old} onChange={(e) => { setOld(e.target.value); setConfirmed(false); }} />}
             {action === 'change' && <><input aria-label="目标投票节点列表" className={`${inputClass} flex-1`} style={field} placeholder="Voters，如 1,2,3" value={voters} onChange={(e) => { setVoters(e.target.value); setConfirmed(false); }} /><input aria-label="目标非投票节点列表" className={`${inputClass} flex-1`} style={field} placeholder="Learners，如 4" value={learners} onChange={(e) => { setLearners(e.target.value); setConfirmed(false); }} /></>}
           </div>
           {action === 'replace' && replacement && <label className="flex gap-2 text-xs"><input type="checkbox" checked={cancelReplacement} onChange={(e) => { setCancelReplacement(e.target.checked); setConfirmed(false); }} />取消当前替换意图（版本 {replacement.Revision}，进入联合阶段后可能拒绝）</label>}
           <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} disabled={!writable || unknown} />确认在 {activeCluster.name} / 分片 {selected} 执行上述 {action}；当前配置 v{detail?.configuration.Stable?.Version ?? '未知'}，{action === 'replace' && cancelReplacement ? `取消替换意图 v${replacement?.Revision ?? '未知'}` : action === 'change' ? `目标投票 ${voters || '空'} / 非投票 ${learners || '空'}` : `目标节点 ${node || '未填写'}${address ? ` / ${address}` : ''}${old ? `，替换旧节点 ${old}` : ''}`}。不会自动重发。</label>
           <div className="flex flex-wrap gap-2"><Button variant="warning" disabled={!writable || !descriptor?.Local || !confirmed || executing || unknown || !detail || !!detail.configurationError} onClick={() => void execute()}>{executing ? '请求执行中' : '发送一次管理请求'}</Button><Button disabled={executing || loading} onClick={() => void queryProgress()}>只读查询配置与准备进度</Button></div>
+          {action === 'replace' && <div className="space-y-2 text-xs"><Button disabled={!old || !node} onClick={() => void queryPlan()}>查看上述源节点到目标的迁移计划</Button><p style={{ color: 'var(--text-muted)' }}>计划列出下一步与阻塞原因，只读查询不声明替换、不启动目标、不接纳成员。</p>{plan && <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all">{plan}</pre>}</div>}
           {!directory?.auditConfigured && <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>网关未配置服务端持久化审计回调；浏览器操作记录不能代替服务端审计。</p>}
           {unknown && <div className="space-y-2 text-xs" style={{ color: 'var(--status-error)' }}><p>本次结果不确定。先查询节点准备和配置阶段核对，不自动解锁或重新执行；刷新、切片和重新打开页面均不会解除本会话的待核对标记。</p><Button disabled={!progressRead} onClick={() => { try { window.sessionStorage.removeItem(pendingKey); } catch { /* 当前组件解除标记。 */ } setUnknown(false); setConfirmed(false); }}>我已核对读取结果，结束此次未知请求跟踪</Button></div>}
           {result && <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all rounded-md border p-3 text-xs" style={field}>{result}</pre>}

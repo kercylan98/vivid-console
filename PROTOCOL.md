@@ -241,3 +241,7 @@ Vivid Console 通过开放、解耦的 **HTTP + WebSocket JSON 协议** 对接�
 1. Gateway 所在节点通过 `admin.Snapshot()` 取得当前所有 `UP` 成员地址；
 2. 利用 Vivid 自身的 **位置透明 `Ask`** 周期向各节点 `@console-agent` 收集本地 `Runtime / Remoting / HostedVirtualActors` 汇总；
 3. 收到 `POST /nodes/{id}/drain` 时，若目标非本机，直接通过 Remoting `Ask` 转发至目标节点 `@console-agent` 执行其本地 `admin.DrainVirtualActors()`。
+
+### 在线扩容诊断
+
+`POST /shards/{id}/prepare` 增加 `dataCenter`，随新节点地址持久化登记地域；目标启动地域须匹配Bootstrap。`GET /shards/{id}/migration?oldId=A&targetId=B`返回同一安全完成点的替换计划、下一步与阻塞原因，始终剔除Bootstrap凭据。`GET /shards/retirement`汇总本网关节点全部副本及虚拟排空状态；两接口要求cluster:read，不执行修改，不解锁未知管理请求。

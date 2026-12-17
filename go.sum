@@ -6,6 +6,8 @@ github.com/gorilla/websocket v1.5.3 h1:saDtZ6Pbx/0u+bgYQ3q96pZgCzfhKXGPqt7kZ72aN
 github.com/gorilla/websocket v1.5.3/go.mod h1:YR8l580nyteQvAITg2hZ9XVh4b55+EU/adAjf1fMHhE=
 github.com/kercylan98/vivid v0.1.5-0.20261217065929-0343fad0c87b h1:hudXKi5TD7OQrVZNxdoGf4TDYAz23c4dmWm4k/aAuEg=
 github.com/kercylan98/vivid v0.1.5-0.20261217065929-0343fad0c87b/go.mod h1:LAQSR+PSDLDZahWsSBvjLGRjYzsbOK8siu62KbX8NmU=
+github.com/kercylan98/vivid v0.1.5-0.20261217081835-4790fe8f62df h1:3fMrpnpas8vqC4Ca+BT38xl8nZIGBGkVg00QwGSYRqk=
+github.com/kercylan98/vivid v0.1.5-0.20261217081835-4790fe8f62df/go.mod h1:LAQSR+PSDLDZahWsSBvjLGRjYzsbOK8siu62KbX8NmU=
 github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZbAQM=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/robfig/cron/v3 v3.0.1 h1:WdRxkvbJztn8LMz/QEvLN5sBU+xKpSqwwUO1Pjr4qDs=

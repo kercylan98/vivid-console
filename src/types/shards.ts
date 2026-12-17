@@ -88,6 +88,7 @@ export interface ShardActionBody {
   group?: string;
   nodeId?: number;
   address?: string;
+  dataCenter?: string;
   expectedVersion?: number;
   voters?: number[];
   learners?: number[];

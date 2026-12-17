@@ -66,6 +66,10 @@ export class LiveVividGatewayAdapter implements ClusterGatewayClient {
     return this.shardRequest(cluster, `/${id}/${action}`, body);
   }
   shardNode(cluster: ManagedCluster, id: number, nodeId: number): Promise<unknown> { return this.shardRequest(cluster, `/${id}/nodes/${nodeId}?credentials=true`); }
+  migrationPlan(cluster: ManagedCluster, id: number, oldId: number, targetId: number): Promise<unknown> {
+    return this.shardRequest(cluster, `/${id}/migration?${new URLSearchParams({ oldId: String(oldId), targetId: String(targetId) })}`);
+  }
+  retirement(cluster: ManagedCluster): Promise<unknown> { return this.shardRequest(cluster, '/retirement'); }
   async testConnection(
     endpointUrl: string,
     authToken?: string
