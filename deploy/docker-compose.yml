@@ -25,6 +25,11 @@ networks:
     ipam:
       config:
         - subnet: 172.28.3.0/24
+  c1_dc_north:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.4.0/24
   c1_mesh:
     driver: bridge
     ipam:
@@ -42,6 +47,11 @@ networks:
     ipam:
       config:
         - subnet: 172.29.2.0/24
+  c2_dc_us:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.29.3.0/24
   c2_mesh:
     driver: bridge
     ipam:
@@ -121,8 +131,15 @@ services:
       VIVID_SEEDS: 172.28.10.11:9100,172.28.10.12:9100,172.28.10.13:9100
       VIVID_COORD_MEMBERS: 1=172.28.10.11:9100,2=172.28.10.12:9100,3=172.28.10.13:9100
       VIVID_COORD_NODE_ID: "2"
+      VIVID_GATEWAY_ADDR: 0.0.0.0:9443
+      VIVID_GATEWAY_MODE: ${VIVID_GATEWAY_MODE:-readonly}
+      VIVID_GATEWAY_ADMIN_TOKEN: ${VIVID_GATEWAY_ADMIN_TOKEN:-}
+      VIVID_TELEMETRY_ENABLED: ${VIVID_TELEMETRY_ENABLED:-true}
+      VIVID_TELEMETRY_INTERVAL: ${VIVID_TELEMETRY_INTERVAL:-1600ms}
       VIVID_WAL_PATH: /data/node-2.wal
       VIVID_HOST_VIRTUAL_ACTORS: "true"
+    ports:
+      - "127.0.0.1:19445:9443"
     volumes:
       - wal-c1-2:/data
     networks:
@@ -146,8 +163,15 @@ services:
       VIVID_SEEDS: 172.28.10.11:9100,172.28.10.12:9100,172.28.10.13:9100
       VIVID_COORD_MEMBERS: 1=172.28.10.11:9100,2=172.28.10.12:9100,3=172.28.10.13:9100
       VIVID_COORD_NODE_ID: "3"
+      VIVID_GATEWAY_ADDR: 0.0.0.0:9443
+      VIVID_GATEWAY_MODE: ${VIVID_GATEWAY_MODE:-readonly}
+      VIVID_GATEWAY_ADMIN_TOKEN: ${VIVID_GATEWAY_ADMIN_TOKEN:-}
+      VIVID_TELEMETRY_ENABLED: ${VIVID_TELEMETRY_ENABLED:-true}
+      VIVID_TELEMETRY_INTERVAL: ${VIVID_TELEMETRY_INTERVAL:-1600ms}
       VIVID_WAL_PATH: /data/node-3.wal
       VIVID_HOST_VIRTUAL_ACTORS: "false"
+    ports:
+      - "127.0.0.1:19446:9443"
     volumes:
       - wal-c1-3:/data
     networks:
@@ -246,8 +270,15 @@ services:
       VIVID_SEEDS: 172.29.10.11:9100,172.29.10.12:9100,172.29.10.13:9100
       VIVID_COORD_MEMBERS: 1=172.29.10.11:9100,2=172.29.10.12:9100,3=172.29.10.13:9100
       VIVID_COORD_NODE_ID: "2"
+      VIVID_GATEWAY_ADDR: 0.0.0.0:9443
+      VIVID_GATEWAY_MODE: ${VIVID_GATEWAY_MODE:-readonly}
+      VIVID_GATEWAY_ADMIN_TOKEN: ${VIVID_GATEWAY_ADMIN_TOKEN:-}
+      VIVID_TELEMETRY_ENABLED: ${VIVID_TELEMETRY_ENABLED:-true}
+      VIVID_TELEMETRY_INTERVAL: ${VIVID_TELEMETRY_INTERVAL:-1600ms}
       VIVID_WAL_PATH: /data/node-2.wal
       VIVID_HOST_VIRTUAL_ACTORS: "true"
+    ports:
+      - "127.0.0.1:19447:9443"
     volumes:
       - wal-c2-2:/data
     networks:
@@ -271,8 +302,15 @@ services:
       VIVID_SEEDS: 172.29.10.11:9100,172.29.10.12:9100,172.29.10.13:9100
       VIVID_COORD_MEMBERS: 1=172.29.10.11:9100,2=172.29.10.12:9100,3=172.29.10.13:9100
       VIVID_COORD_NODE_ID: "3"
+      VIVID_GATEWAY_ADDR: 0.0.0.0:9443
+      VIVID_GATEWAY_MODE: ${VIVID_GATEWAY_MODE:-readonly}
+      VIVID_GATEWAY_ADMIN_TOKEN: ${VIVID_GATEWAY_ADMIN_TOKEN:-}
+      VIVID_TELEMETRY_ENABLED: ${VIVID_TELEMETRY_ENABLED:-true}
+      VIVID_TELEMETRY_INTERVAL: ${VIVID_TELEMETRY_INTERVAL:-1600ms}
       VIVID_WAL_PATH: /data/node-3.wal
       VIVID_HOST_VIRTUAL_ACTORS: "true"
+    ports:
+      - "127.0.0.1:19448:9443"
     volumes:
       - wal-c2-3:/data
     networks:
@@ -290,7 +328,7 @@ services:
     environment:
       VIVID_CLUSTER_NAME: vivid-primary
       VIVID_NODE_NAME: elastic-primary
-      VIVID_DC: dc-south
+      VIVID_DC: dc-north
       VIVID_BIND_ADDR: 0.0.0.0:9100
       VIVID_ADVERTISE_ADDR: 172.28.10.31:9100
       VIVID_SEEDS: 172.28.10.11:9100,172.28.10.12:9100,172.28.10.13:9100
@@ -300,8 +338,8 @@ services:
     networks:
       c1_mesh:
         ipv4_address: 172.28.10.31
-      c1_dc_south:
-        ipv4_address: 172.28.3.31
+      c1_dc_north:
+        ipv4_address: 172.28.4.31
 
   elastic-edge:
     <<: *vivid-image
@@ -310,7 +348,7 @@ services:
     environment:
       VIVID_CLUSTER_NAME: vivid-edge
       VIVID_NODE_NAME: elastic-edge
-      VIVID_DC: dc-eu
+      VIVID_DC: dc-us
       VIVID_BIND_ADDR: 0.0.0.0:9100
       VIVID_ADVERTISE_ADDR: 172.29.10.31:9100
       VIVID_SEEDS: 172.29.10.11:9100,172.29.10.12:9100,172.29.10.13:9100
@@ -320,5 +358,5 @@ services:
     networks:
       c2_mesh:
         ipv4_address: 172.29.10.31
-      c2_dc_eu:
-        ipv4_address: 172.29.2.31
+      c2_dc_us:
+        ipv4_address: 172.29.3.31

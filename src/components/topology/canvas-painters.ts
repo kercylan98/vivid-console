@@ -161,6 +161,7 @@ export function drawDataCenterRegions(
 ) {
   for (const region of regions) {
     ctx.save();
+    ctx.globalAlpha *= region.opacity ?? 1;
     ctx.beginPath();
     ctx.arc(region.x, region.y, region.radius, 0, Math.PI * 2);
     ctx.fillStyle = palette.dcFill;

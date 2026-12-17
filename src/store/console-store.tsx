@@ -352,6 +352,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
             return {
               ...c,
               telemetry: frame.telemetry ?? c.telemetry,
+              localNodeId: frame.localNodeId ?? c.localNodeId,
               snapshotRevision: Math.max(c.snapshotRevision, frame.revision),
               nodes: Array.isArray(frame.nodes) ? frame.nodes : c.nodes,
               virtualActors: Array.isArray(frame.virtualActors) ? frame.virtualActors : c.virtualActors,

@@ -1,0 +1,35 @@
+# Insert inside the deployment's site block. All upstream ports bind loopback.
+handle_path /api/vivid/* {
+ request_body {
+  max_size 16KB
+ }
+ reverse_proxy 127.0.0.1:19443 127.0.0.1:19445 127.0.0.1:19446 {
+  lb_policy first
+  health_uri /api/v1/health
+  health_interval 2s
+  health_timeout 1s
+  fail_duration 3s
+  lb_try_duration 3s
+  transport http {
+   dial_timeout 1s
+   response_header_timeout 3s
+  }
+ }
+}
+handle_path /api/vivid-edge/* {
+ request_body {
+  max_size 16KB
+ }
+ reverse_proxy 127.0.0.1:19444 127.0.0.1:19447 127.0.0.1:19448 {
+  lb_policy first
+  health_uri /api/v1/health
+  health_interval 2s
+  health_timeout 1s
+  fail_duration 3s
+  lb_try_duration 3s
+  transport http {
+   dial_timeout 1s
+   response_header_timeout 3s
+  }
+ }
+}

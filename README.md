@@ -129,3 +129,5 @@ An optional host-side [rehearsal controller](deploy/rehearsal/README.md) perform
 Run `pnpm run test:telemetry`, `pnpm run test:shards`, `pnpm run test:auth`, `pnpm run test:topology`, `pnpm build`, `go test ./...`, `go vet ./...`, and `python3 -m unittest discover -s deploy/rehearsal -v`. `scripts/check-collection.ps1` additionally records real TCP/WAL idle and probe-load comparisons. These checks validate their stated contracts, not general application capacity.
 
 Node state changes crossfade between observed snapshots; disappearance ghosts are noninteractive. Unobserved drain/fencing progress is null. Session failure windows are caller-specific and cannot be inferred as a global node countdown from reachability.
+
+拓扑按机房名和节点地址稳定布局，Leader 变化只更新角色和协调变更提示。节点状态、机房大小和位置均平滑过渡，并支持系统减少动态效果设置。协调面板与拓扑保留真实 Leader / Term 最近变化，投票过程是否可见取决于实际采样。部署调度支持新机房进出、非投票容器驱逐重建、按真实宿主排空 Actor 迁移，详见 [部署调度说明](deploy/rehearsal/README.md)。

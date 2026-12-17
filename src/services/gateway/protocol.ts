@@ -28,6 +28,7 @@ export interface GatewayAuthMeResponse {
 }
 
 export interface GatewaySnapshotResponse {
+  localNodeId?: string;
   telemetry?: TelemetryObservation;
   protocol: string;
   clusterName: string;
@@ -55,6 +56,7 @@ export interface EdgeFlowDelta extends FlowVisual {
 export type GatewayStreamFrame =
   | {
       type: 'snapshot_patch';
+      localNodeId?: string;
       telemetry?: TelemetryObservation;
       revision: number;
       nodes?: ClusterNode[];

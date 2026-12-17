@@ -36,6 +36,29 @@ class ControllerTests(unittest.TestCase):
             data["coordination"]["quorumCheck"]["term"] = 3
             self.assertFalse(self.controller.healthy("primary"))
 
+    def test_unknown_reachability_only_allowed_for_actual_observer(self):
+        data = self.snapshot()
+        data["coordination"]["localNodeId"] = 2
+        for index, node in enumerate(data["nodes"]):
+            node["coordinationNodeId"] = index + 1
+            node["reachability"] = "UNKNOWN" if index == 1 else "REACHABLE"
+        with patch.object(self.controller, "snapshot", return_value=data):
+            self.assertTrue(self.controller.healthy("primary", True))
+            data["nodes"][2]["reachability"] = "UNKNOWN"
+            self.assertFalse(self.controller.healthy("primary", True))
+
+    def test_snapshot_falls_back_when_primary_gateway_is_unavailable(self):
+        from io import BytesIO
+        data = self.snapshot()
+        calls = []
+        def open_url(url, **_):
+            calls.append(url)
+            if len(calls) == 1: raise OSError("gateway down")
+            return BytesIO(json.dumps(data).encode())
+        with patch("controller.urllib.request.urlopen", side_effect=open_url):
+            self.assertEqual(self.controller.snapshot("primary"), data)
+        self.assertIn(":19445/", calls[1])
+
     def test_denied_health_never_runs_docker(self):
         with patch.object(self.controller, "healthy", return_value=False), patch.object(self.controller, "command") as command:
             self.assertFalse(self.controller.action("coord-west-02", "crash"))
@@ -112,6 +135,63 @@ class ControllerTests(unittest.TestCase):
                 thread.start()
             for thread in threads:
                 thread.join(timeout=5)
+        self.assertEqual(peak, 1)
+
+
+    def test_eviction_is_nonvoter_only_and_recreates_container(self):
+        with self.assertRaises(ValueError):
+            self.controller.action("coord-west-02", "evict")
+        commands = []
+        def command(*args):
+            commands.append(args)
+            if args[0] == "inspect":
+                raise __import__("subprocess").CalledProcessError(1, args)
+            return ""
+        with patch.object(self.controller, "healthy", return_value=True), patch.object(self.controller, "command", side_effect=command):
+            self.assertTrue(self.controller.action("worker-east-01", "evict"))
+        self.assertIn(("rm", "--force", "vivid-c1-worker-east-01"), commands)
+        self.assertTrue(any("up" in c and "worker-east-01" in c for c in commands))
+        self.assertEqual(self.controller.pending, {})
+
+    def test_drained_running_host_restarts_after_controller_interruption(self):
+        self.controller.remember("worker-east-01", True, restart_required=True)
+        restarted = Rehearsal(self.compose, self.controller.state_dir)
+        with patch.object(restarted, "command", return_value='{"Paused":false,"Running":true}') as command:
+            self.assertTrue(restarted.recover_pending())
+            command.assert_any_call("restart", "--time", "12", "vivid-c1-worker-east-01")
+
+    def test_migration_requires_new_active_owner_and_higher_generation(self):
+        actors = {"probe/a": ("old", 5)}
+        data = {"virtualActors": [{"id":"probe/a", "ownerNodeId":"new", "generation":6, "status":"ACTIVE"}]}
+        with patch.object(self.controller, "snapshot", return_value=data), patch.object(self.controller, "command") as command:
+            self.assertTrue(self.controller.migrate("primary", "worker-east-01", "vivid-c1-worker-east-01", actors))
+            command.assert_called_once_with("kill", "--signal", "USR1", "vivid-c1-worker-east-01")
+            data["virtualActors"][0]["generation"] = 5
+            with patch.object(self.controller.stop, "wait", side_effect=lambda _: self.controller.stop.set()):
+                self.assertFalse(self.controller.migrate("primary", "worker-east-01", "vivid-c1-worker-east-01", actors))
+
+    def test_unobserved_migration_cannot_drain_host(self):
+        with patch.object(self.controller, "healthy", return_value=True), patch.object(self.controller, "migration_actors", return_value={}), patch.object(self.controller, "command") as command:
+            self.assertFalse(self.controller.action("worker-east-01", "migrate"))
+            command.assert_not_called()
+
+    def test_same_worker_actions_are_serialized(self):
+        active, peak = 0, 0
+        lock = threading.Lock()
+        def command(*args):
+            nonlocal active, peak
+            if args[0] == "restart":
+                with lock:
+                    active += 1
+                    peak = max(peak, active)
+                time.sleep(.04)
+                with lock:
+                    active -= 1
+            return ""
+        with patch.object(self.controller, "healthy", return_value=True), patch.object(self.controller, "command", side_effect=command):
+            threads = [threading.Thread(target=self.controller.action, args=("worker-east-01", "restart")) for _ in range(2)]
+            for thread in threads: thread.start()
+            for thread in threads: thread.join(timeout=5)
         self.assertEqual(peak, 1)
 
 

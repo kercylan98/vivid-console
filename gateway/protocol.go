@@ -31,6 +31,7 @@ type AuthMeResponse struct {
 }
 
 type SnapshotResponse struct {
+	LocalNodeID      string            `json:"localNodeId,omitempty"`
 	Protocol         string            `json:"protocol"`
 	ClusterName      string            `json:"clusterName"`
 	SnapshotRevision uint64            `json:"snapshotRevision"`
@@ -125,21 +126,34 @@ type CoordinationMemberDTO struct {
 	Online     *bool   `json:"online"`
 }
 
+type CoordinationTransitionDTO struct {
+	PreviousTerm         uint64 `json:"previousTerm"`
+	Term                 uint64 `json:"term"`
+	PreviousLeaderNodeID uint64 `json:"previousLeaderNodeId"`
+	LeaderNodeID         uint64 `json:"leaderNodeId"`
+	PreviousRole         string `json:"previousRole"`
+	Role                 string `json:"role"`
+	ObservedAt           int64  `json:"observedAt"`
+}
+
 type CoordinationDTO struct {
-	Enabled              bool                    `json:"enabled"`
-	Term                 uint64                  `json:"term"`
-	LeaderNodeID         uint64                  `json:"leaderNodeId"`
-	CommitIndex          uint64                  `json:"commitIndex"`
-	AppliedIndex         uint64                  `json:"appliedIndex"`
-	ConfigurationVersion uint64                  `json:"configurationVersion"`
-	Joint                bool                    `json:"joint"`
-	QuorumCheck          *QuorumCheckDTO         `json:"quorumCheck,omitempty"`
-	QuorumHealthy        *bool                   `json:"quorumHealthy"` // nil 表示未取得多数派可用性的独立证据
-	HeartbeatIntervalMs  *int                    `json:"heartbeatIntervalMs"`
-	ElectionMinMs        *int                    `json:"electionMinMs"`
-	ElectionMaxMs        *int                    `json:"electionMaxMs"`
-	Members              []CoordinationMemberDTO `json:"members"`
-	Replacement          any                     `json:"replacement"`
+	LocalNodeID          uint64                     `json:"localNodeId"`
+	LocalRole            string                     `json:"localRole"`
+	LastTransition       *CoordinationTransitionDTO `json:"lastTransition,omitempty"`
+	Enabled              bool                       `json:"enabled"`
+	Term                 uint64                     `json:"term"`
+	LeaderNodeID         uint64                     `json:"leaderNodeId"`
+	CommitIndex          uint64                     `json:"commitIndex"`
+	AppliedIndex         uint64                     `json:"appliedIndex"`
+	ConfigurationVersion uint64                     `json:"configurationVersion"`
+	Joint                bool                       `json:"joint"`
+	QuorumCheck          *QuorumCheckDTO            `json:"quorumCheck,omitempty"`
+	QuorumHealthy        *bool                      `json:"quorumHealthy"` // nil 表示未取得多数派可用性的独立证据
+	HeartbeatIntervalMs  *int                       `json:"heartbeatIntervalMs"`
+	ElectionMinMs        *int                       `json:"electionMinMs"`
+	ElectionMaxMs        *int                       `json:"electionMaxMs"`
+	Members              []CoordinationMemberDTO    `json:"members"`
+	Replacement          any                        `json:"replacement"`
 }
 
 // QuorumCheckDTO is evidence for one bounded majority read, never a lease.
@@ -205,6 +219,7 @@ type EdgeFlowDelta struct {
 }
 
 type StreamFrame struct {
+	LocalNodeID   string            `json:"localNodeId,omitempty"`
 	Telemetry     *TelemetryDTO     `json:"telemetry,omitempty"`
 	Observation   string            `json:"observation,omitempty"`
 	Type          string            `json:"type"` // snapshot_patch | event | edge_flow | va_flight | metrics | ping

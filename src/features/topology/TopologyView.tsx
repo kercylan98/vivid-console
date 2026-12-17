@@ -76,7 +76,7 @@ export function TopologyView() {
 
       {activeCluster.gateway.mode === 'live' && (
         <p className="px-4 py-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-          流光展示真实采集请求、应答与已采集的 Remoting 连接事件；红色中断表示失败，橙色表示断开。成员状态变化显示在节点与事件列表；Gossip / Raft 报文尚未逐边采集。
+          流光展示真实采集请求、应答与 Remoting 连接事件；红色中断表示失败，橙色表示断开。迁徙连线表示已验证的 Actor 归属变化。成员与选主变化显示在节点和事件中；Gossip / Raft 投票报文未逐边采集。
         </p>
       )}
       {/* Layer toggles + choreography controls */}

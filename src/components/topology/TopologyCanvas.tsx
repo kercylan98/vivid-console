@@ -15,6 +15,7 @@ import {
   getCanvasPalette,
 } from './canvas-painters';
 import { TopologyFluidEngine } from './fluid-engine';
+import { CoordinationNotice } from './CoordinationNotice';
 
 interface ViewportTransform {
   x: number;
@@ -296,6 +297,8 @@ export function TopologyCanvas() {
         onWheel={handleWheel}
         aria-label={`${activeCluster.displayName} 集群实时动态拓扑画布`}
       />
+
+      {activeCluster.coordination.enabled && activeCluster.nodes.length > 0 && <div className="pointer-events-none absolute left-3 top-3 max-w-[min(360px,75%)]"><CoordinationNotice coordination={activeCluster.coordination}/></div>}
 
       {activeCluster.gateway.mode === 'live' && activeCluster.nodes.length === 0 && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">

@@ -282,29 +282,33 @@ type peerSample struct {
 }
 
 type liveAggregator struct {
-	flowObservation  string
-	businessReplies  map[string]uint64
-	ownershipChecked map[string]bool
-	flowSampledAt    time.Time
-	collection       collectionOptions
-	storeRecords     []gateway.StoreRecordDTO
-	actorLastActive  map[string]int64
-	mu               sync.RWMutex
-	clusterName      string
-	agentPath        string
-	seeds            map[string]bool
-	coordMembers     map[uint64]string
-	trackedActors    []trackedActorSpec
-	actorMessages    map[string]int64
-	actorOwners      map[string]string
-	actorGens        map[string]uint64
-	actorReplyOwners map[string]string
-	actorReplyGens   map[string]uint64
-	actorVisited     map[string][]string
-	trackedKeys      []trackedStoreKey
-	peers            map[string]*peerSample
-	metricsHist      []gateway.MetricSampleDTO
-	cachedJSON       []byte
+	previousCoord       *gateway.CoordinationDTO
+	lastCoordTransition *gateway.CoordinationTransitionDTO
+	actorPreviousOwners map[string]string
+	actorPreviousGens   map[string]uint64
+	flowObservation     string
+	businessReplies     map[string]uint64
+	ownershipChecked    map[string]bool
+	flowSampledAt       time.Time
+	collection          collectionOptions
+	storeRecords        []gateway.StoreRecordDTO
+	actorLastActive     map[string]int64
+	mu                  sync.RWMutex
+	clusterName         string
+	agentPath           string
+	seeds               map[string]bool
+	coordMembers        map[uint64]string
+	trackedActors       []trackedActorSpec
+	actorMessages       map[string]int64
+	actorOwners         map[string]string
+	actorGens           map[string]uint64
+	actorReplyOwners    map[string]string
+	actorReplyGens      map[string]uint64
+	actorVisited        map[string][]string
+	trackedKeys         []trackedStoreKey
+	peers               map[string]*peerSample
+	metricsHist         []gateway.MetricSampleDTO
+	cachedJSON          []byte
 }
 
 func (ag *liveAggregator) cachedSnapshotJSON() ([]byte, bool) {
@@ -322,24 +326,26 @@ func newLiveAggregator(clusterName, agentPath string, seeds []string, coordMembe
 		seedMap[s] = true
 	}
 	return &liveAggregator{
-		businessReplies:  make(map[string]uint64),
-		ownershipChecked: make(map[string]bool),
-		flowSampledAt:    time.Now(),
-		clusterName:      clusterName,
-		actorLastActive:  make(map[string]int64),
-		agentPath:        agentPath,
-		seeds:            seedMap,
-		coordMembers:     coordMembers,
-		trackedActors:    actors,
-		actorMessages:    make(map[string]int64),
-		actorOwners:      make(map[string]string),
-		actorGens:        make(map[string]uint64),
-		actorReplyOwners: make(map[string]string),
-		actorReplyGens:   make(map[string]uint64),
-		actorVisited:     make(map[string][]string),
-		trackedKeys:      keys,
-		peers:            make(map[string]*peerSample),
-		metricsHist:      make([]gateway.MetricSampleDTO, 0, 30),
+		businessReplies:     make(map[string]uint64),
+		actorPreviousOwners: make(map[string]string),
+		actorPreviousGens:   make(map[string]uint64),
+		ownershipChecked:    make(map[string]bool),
+		flowSampledAt:       time.Now(),
+		clusterName:         clusterName,
+		actorLastActive:     make(map[string]int64),
+		agentPath:           agentPath,
+		seeds:               seedMap,
+		coordMembers:        coordMembers,
+		trackedActors:       actors,
+		actorMessages:       make(map[string]int64),
+		actorOwners:         make(map[string]string),
+		actorGens:           make(map[string]uint64),
+		actorReplyOwners:    make(map[string]string),
+		actorReplyGens:      make(map[string]uint64),
+		actorVisited:        make(map[string][]string),
+		trackedKeys:         keys,
+		peers:               make(map[string]*peerSample),
+		metricsHist:         make([]gateway.MetricSampleDTO, 0, 30),
 	}
 }
 
@@ -536,8 +542,10 @@ func (ag *liveAggregator) pollAllPeers(system vivid.ActorSystem, admin *clustera
 			continue
 		}
 		ag.mu.Lock()
-		prevOwner := ag.actorOwners[key]
-		prevGen := ag.actorGens[key]
+		prevOwner := ag.actorPreviousOwners[key]
+		prevGen := ag.actorPreviousGens[key]
+		ag.actorPreviousOwners[key] = ownerNode.ID
+		ag.actorPreviousGens[key] = own.Generation
 		ag.actorOwners[key] = ownerNode.ID
 		ag.actorGens[key] = own.Generation
 		visited := ag.actorVisited[key]
@@ -560,11 +568,12 @@ func (ag *liveAggregator) pollAllPeers(system vivid.ActorSystem, admin *clustera
 				Type:       "VirtualActorMigratedEvent",
 				Severity:   "success",
 				SourceNode: prevOwner,
-				TargetNode: ownerNode.Name,
+				TargetNode: ownerNode.ID,
 				Summary:    fmt.Sprintf("%s 跨节点接管至 %s (Gen %d → %d)", key, ownerNode.Name, prevGen, own.Generation),
 				Detail:     "已观察到归属代次更新；未据此推断业务状态恢复或消息交付",
 			}
 			observer.PublishFrame(gateway.StreamFrame{Type: "event", Event: &evt})
+			flows = append(flows, gateway.EdgeFlowDelta{FromNodeID: prevOwner, ToNodeID: ownerNode.ID, Kind: "migration", Rate: 1, Label: fmt.Sprintf("归属切换 %s Gen %d→%d", key, prevGen, own.Generation), Outcome: "ok", OneShot: true})
 		}
 	}
 
@@ -617,12 +626,16 @@ func (ag *liveAggregator) pollAllPeers(system vivid.ActorSystem, admin *clustera
 	// Push fresh enriched nodes, coordination, virtual actors & shared-store records over WS
 	// and refresh the O(1) pre-serialized HTTP snapshot cache so public reads never touch Raft.
 	coord := gateway.ReadCoordination(admin)
+	if event := ag.observeCoordination(&coord, baseNodes, time.Now().UnixMilli()); event != nil {
+		observer.PublishFrame(gateway.StreamFrame{Type: "event", Event: event})
+	}
 	checkContext, cancelCheck := context.WithTimeout(context.Background(), 1200*time.Millisecond)
 	check, _ := admin.Check(checkContext)
 	cancelCheck()
 	applyQuorumCheck(&coord, check, max(15000, 3*ag.collection.TelemetryInterval.Milliseconds()))
 	_, _, _, baseEvents = observer.LatestState()
 	enriched := ag.enrich(gateway.SnapshotResponse{
+		LocalNodeID:      localID,
 		Protocol:         gateway.ProtocolVersion,
 		ClusterName:      ag.clusterName,
 		SnapshotRevision: rev,
@@ -637,6 +650,7 @@ func (ag *liveAggregator) pollAllPeers(system vivid.ActorSystem, admin *clustera
 	}
 	observer.PublishFrame(gateway.StreamFrame{
 		Type:          "snapshot_patch",
+		LocalNodeID:   localID,
 		Revision:      rev,
 		Nodes:         enriched.Nodes,
 		VirtualActors: enriched.VirtualActors,
@@ -1011,11 +1025,20 @@ func main() {
 
 	log.Printf("[%s] Vivid node %s (%s) ready at %s", clusterName, nodeName, dc, advertiseAddr)
 	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-	sig := <-sigCh
-	cancelRun()
-	log.Printf("[%s] received %s, draining virtual actors...", nodeName, sig)
-	_ = admin.DrainVirtualActors(6 * time.Second)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM, syscall.SIGUSR1)
+	defer signal.Stop(sigCh)
+	for sig := range sigCh {
+		if sig == syscall.SIGUSR1 {
+			// Host-only operation. Drain is one-way; controller restarts this host afterwards.
+			err := admin.DrainVirtualActors(6 * time.Second)
+			log.Printf("[%s] host-requested virtual actor drain completed: %v", nodeName, err)
+			continue
+		}
+		cancelRun()
+		log.Printf("[%s] received %s, draining virtual actors...", nodeName, sig)
+		_ = admin.DrainVirtualActors(6 * time.Second)
+		return
+	}
 }
 
 func deploymentProbeActors(clusterName string) []trackedActorSpec {

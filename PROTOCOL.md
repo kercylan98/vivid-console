@@ -279,3 +279,11 @@ Virtual Actor 的 `stateObserved=false` 表示仅取得归属，不能把默认 
 `edge_flow.flows[]` 可附带 `label`、`outcome: "ok" | "failed" | "closed"`、`count`、`oneShot`。失败/断开以中断边和终止标记表达，不产生成功到达涟漪；`oneShot` 不作为持续速率循环播放。入站连接事件保留历史，由出站观察负责连接建立动画，避免重复。
 
 节点 `drainProgress`、`fenceProgress` 为可空观测值。框架未公开进度时必须返回 `null`，不可用默认零值伪装进度。成员不可达不等于会话已开始封禁：FailureTimeout 属于调用方对同一会话版本的连续观察窗口，没有全局节点封禁截止时间。成员/可达性变化使用 `NodeLifecycleChangedEvent` / `NodeReachabilityChangedEvent`，不能推算成 Gossip 报文数量。
+
+### 协调变化与归属切换观测
+
+Coordination 增加可选的 `localNodeId`、`localRole` 和 `lastTransition`（previousTerm / term、previousLeaderNodeId / leaderNodeId、previousRole / role、observedAt）。只在成功的本地 Status 采样间比较；首次采样不生成事件，采样错误不生成 Leader 丢失。Leader 0 显示未知，实际 CANDIDATE 才显示本地竞选。最近变更随快照保留，事件类型为 CoordinationRoleChangedEvent；节点引用使用当前成员实例 ID。它们不证明多数派授权，也不还原采样间的投票报文。
+
+已验证 Actor 宿主改变且提交代次提高时，VirtualActorMigratedEvent 的 sourceNode / targetNode 均为成员实例 ID，同时发布单次 migration 归属关系动画。归属动画表示观测到的所有权变化，不代表状态传输报文、字节数或完成进度。短暂 UNKNOWN 期间仍保留内部历史比较基线，公开当前归属继续显示 UNKNOWN。
+
+HTTP snapshot 与 WS snapshot_patch 的可选 localNodeId 指向生成该采样的网关成员实例，前端优先采用该值；同一入口在网关副本间故障切换时，不再用另一条 health 请求的本地 ID 标注当前快照。

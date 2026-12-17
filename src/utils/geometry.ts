@@ -13,6 +13,7 @@ export interface PositionedNode {
 }
 
 export interface DataCenterRegion {
+  opacity?: number;
   dataCenter: string;
   x: number;
   y: number;
@@ -54,12 +55,8 @@ export function computeTopologyLayout(
     dcGroups.set(dc, list);
   }
 
-  const dcEntries = Array.from(dcGroups.entries()).sort((a, b) => {
-    const aHasLeader = a[1].some((n) => n.coordinationKind === 'leader') ? 0 : 1;
-    const bHasLeader = b[1].some((n) => n.coordinationKind === 'leader') ? 0 : 1;
-    if (aHasLeader !== bHasLeader) return aHasLeader - bHasLeader;
-    return a[0].localeCompare(b[0]);
-  });
+  // Geography is independent of the current Raft Leader and sample arrival order.
+  const dcEntries = Array.from(dcGroups.entries()).sort((a, b) => a[0].localeCompare(b[0]));
 
   const dcCount = dcEntries.length;
 
@@ -91,12 +88,10 @@ export function computeTopologyLayout(
     const regionCy = cy + Math.sin(angle) * orbitRy;
     const { spread, regionRadius } = regionMetrics[dcIndex];
 
-    const sortedMembers = [...members].sort((a, b) => {
-      const weight = (k: ClusterNode['coordinationKind']) =>
-        k === 'leader' ? 0 : k === 'voter' ? 1 : k === 'learner' ? 2 : 3;
-      const diff = weight(a.coordinationKind) - weight(b.coordinationKind);
-      return diff !== 0 ? diff : a.id.localeCompare(b.id);
-    });
+    // Addresses survive process restarts; roles and membership UUIDs do not.
+    const sortedMembers = [...members].sort((a, b) =>
+      a.address.localeCompare(b.address) || a.id.localeCompare(b.id)
+    );
 
     const memberCount = sortedMembers.length;
 

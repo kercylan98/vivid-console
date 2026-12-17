@@ -28,7 +28,20 @@ export interface CoordinationReplacementStatus {
 /**
  * Mirrors Vivid CoordinationStatus + CoordinationConfiguration.
  */
+export interface CoordinationTransition {
+ previousTerm: number;
+ term: number;
+ previousLeaderNodeId: number;
+ leaderNodeId: number;
+ previousRole: string;
+ role: string;
+ observedAt: number;
+}
+
 export interface CoordinationState {
+ localNodeId?: number;
+ localRole?: CoordinationRole;
+ lastTransition?: CoordinationTransition;
   enabled: boolean;
   term: number;
   leaderNodeId: number;

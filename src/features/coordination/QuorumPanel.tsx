@@ -1,3 +1,4 @@
+import { CoordinationNotice } from '@/components/topology/CoordinationNotice';
 import { quorumHealth } from '@/utils/telemetry';
 import { ArrowUpCircle, CheckCircle2, Database, XCircle } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
@@ -26,10 +27,11 @@ export function QuorumPanel() {
       }
       bodyClassName="p-4 space-y-4 overflow-y-auto"
     >
+      <CoordinationNotice coordination={coordination}/>
       {/* Key Raft metadata strip */}
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         <CoordStat label="当前任期 (Term)" value={`#${coordination.term}`} accent="var(--brand-gold)" />
-        <CoordStat label="当前 Leader" value={`NodeID ${coordination.leaderNodeId}`} />
+        <CoordStat label="当前 Leader" value={coordination.leaderNodeId ? `NodeID ${coordination.leaderNodeId}` : '未知'} />
         <CoordStat label="Commit / Applied" value={formatCompactNumber(coordination.commitIndex)} />
         <CoordStat
           label="配置版本 / 心跳"

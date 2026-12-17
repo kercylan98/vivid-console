@@ -225,10 +225,11 @@ func (h *Handler) handleSnapshot(w http.ResponseWriter, _ *http.Request) {
 		}
 	}
 
-	_, rev, nodes, events := h.cfg.Observer.LatestState()
+	localID, rev, nodes, events := h.cfg.Observer.LatestState()
 	coord := ReadCoordination(h.cfg.Admin)
 
 	resp := SnapshotResponse{
+		LocalNodeID:      localID,
 		Protocol:         ProtocolVersion,
 		ClusterName:      h.cfg.ClusterName,
 		SnapshotRevision: rev,
@@ -261,6 +262,8 @@ func ReadCoordination(admin *clusteradmin.Client) CoordinationDTO {
 			role := "FOLLOWER"
 			if id == status.Leader {
 				role = "LEADER"
+			} else if id == status.NodeID && status.Role == vivid.CoordinationCandidate {
+				role = "CANDIDATE"
 			}
 			members = append(members, CoordinationMemberDTO{
 				NodeID:  id,
@@ -277,7 +280,14 @@ func ReadCoordination(admin *clusteradmin.Client) CoordinationDTO {
 		}
 	}
 
+	role := "FOLLOWER"
+	if status.Role == vivid.CoordinationCandidate {
+		role = "CANDIDATE"
+	} else if status.Role == vivid.CoordinationLeader {
+		role = "LEADER"
+	}
 	return CoordinationDTO{
+		LocalNodeID: status.NodeID, LocalRole: role,
 		Enabled:              true,
 		Term:                 status.Term,
 		LeaderNodeID:         status.Leader,

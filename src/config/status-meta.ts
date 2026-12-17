@@ -174,7 +174,7 @@ export const PACKET_KIND_META: Record<
     label: '虚拟 Actor 迁徙',
     shortLabel: '迁徙',
     colorVar: '--flow-migration',
-    description: '节点排空、再平衡或故障接管时的快照与归属转移',
+    description: '实际验证宿主与代次变化后的归属连线；不代表快照传输报文',
   },
   fence: {
     label: '故障探测 / 封禁',

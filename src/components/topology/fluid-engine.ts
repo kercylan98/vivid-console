@@ -2,7 +2,7 @@ import type { ClusterNode } from '@/types/cluster';
 import type { ManagedCluster } from '@/types/console';
 import type { FlowVisual, PacketKind } from '@/types/telemetry';
 import type { MigrationReason } from '@/types/virtual-actor';
-import type { Point2D, PositionedNode, TopologyLayout } from '@/utils/geometry';
+import type { DataCenterRegion, Point2D, PositionedNode, TopologyLayout } from '@/utils/geometry';
 
 export interface NodeStateNotice {
   nodeId: string;
@@ -88,6 +88,7 @@ export class TopologyFluidEngine {
   private ripples: NodePulseRipple[] = [];
   private nodeAppearances = new Map<string, NodeAppearance>();
   private nodePositions = new Map<string, Point2D>();
+  private regionPositions = new Map<string, DataCenterRegion>();
   private nodeDrainLerp = new Map<string, number>();
   private nodeFenceLerp = new Map<string, number>();
   private nodeScaleLerp = new Map<string, number>();
@@ -104,6 +105,7 @@ export class TopologyFluidEngine {
     this.ripples = [];
     this.nodeAppearances.clear();
     this.nodePositions.clear();
+    this.regionPositions.clear();
     this.nodeDrainLerp.clear();
     this.nodeFenceLerp.clear();
     this.nodeScaleLerp.clear();
@@ -170,7 +172,12 @@ export class TopologyFluidEngine {
         if (!target.nodes.has(id)) smoothedNodes.set(id, appearance.last);
       }
     }
-    return { nodes: smoothedNodes, regions: target.regions };
+    const regions = target.regions.map(region => ({...region, ...this.regionPositions.get(region.dataCenter)}));
+    if (includeDeparting) {
+      const current = new Set(target.regions.map(region => region.dataCenter));
+      for (const [name, region] of this.regionPositions) if (!current.has(name)) regions.push(region);
+    }
+    return { nodes: smoothedNodes, regions };
   }
 
   getSmoothedDrain(nodeId: string, fallback: number): number {
@@ -270,6 +277,23 @@ export class TopologyFluidEngine {
     const valFactor = reducedMotion ? 1 : 1 - Math.exp(-5 * safeDt);
     const stateFactor = reducedMotion ? 1 : 1 - Math.exp(-safeDt / 0.22);
 
+    const activeRegions = new Set(targetLayout.regions.map(region => region.dataCenter));
+    for (const target of targetLayout.regions) {
+      const previous = this.regionPositions.get(target.dataCenter);
+      this.regionPositions.set(target.dataCenter, previous ? {
+        ...target,
+        x: previous.x + (target.x - previous.x) * posFactor,
+        y: previous.y + (target.y - previous.y) * posFactor,
+        radius: previous.radius + (target.radius - previous.radius) * posFactor,
+        opacity: (previous.opacity ?? 1) + (1 - (previous.opacity ?? 1)) * stateFactor,
+      } : {...target, opacity: reducedMotion ? 1 : stateFactor});
+    }
+    for (const [name, region] of this.regionPositions) {
+      if (activeRegions.has(name)) continue;
+      region.opacity = reducedMotion ? 0 : (region.opacity ?? 1) * (1 - stateFactor);
+      if (region.opacity < 0.01) this.regionPositions.delete(name);
+    }
+
     for (const [id, target] of targetLayout.nodes.entries()) {
       const prev = this.nodePositions.get(id);
       if (!prev) {
@@ -333,7 +357,7 @@ export class TopologyFluidEngine {
     // These notices name observed lifecycle changes; they never manufacture network packets.
     for (const event of [...(cluster.events ?? [])].reverse()) {
       if (this.seenEventIds.has(event.id) || !event.targetNode || !targetLayout.nodes.has(event.targetNode)) continue;
-      if (event.type !== 'NodeLifecycleChangedEvent' && event.type !== 'NodeReachabilityChangedEvent') continue;
+      if (!['NodeLifecycleChangedEvent', 'NodeReachabilityChangedEvent', 'CoordinationRoleChangedEvent', 'VirtualActorMigratedEvent'].includes(event.type)) continue;
       if (Date.now() - event.timestamp > 8000 || event.timestamp - Date.now() > 5000) continue;
       this.seenEventIds.add(event.id);
       if (!reducedMotion) this.nodeNotices.set(event.targetNode, {nodeId:event.targetNode, text:event.summary.split('：').slice(1).join('：') || event.summary, severity:event.severity, progress:0});

@@ -47,3 +47,51 @@ assert.equal(engine.getRibbons().length,0,'one-shot failure is never re-emitted 
 engine.reset();
 assert.equal(engine.getNodeVisualStates(base).length,1);
 console.log('Node transitions, interrupted recovery, departure cleanup, reduced motion and failed-delivery checks passed.');
+
+
+const geometrySource = await readFile(new URL('../src/utils/geometry.ts', import.meta.url), 'utf8');
+const geometry = {};
+vm.runInNewContext(ts.transpileModule(geometrySource, {compilerOptions: {module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022}}).outputText, {exports: geometry, Math});
+const members = [
+  {...base, id:'east-1', address:'east:9100', dataCenter:'dc-east', coordinationKind:'leader'},
+  {...base, id:'east-2', address:'east-2:9100', dataCenter:'dc-east', coordinationKind:'voter'},
+  {...base, id:'west-1', address:'west:9100', dataCenter:'dc-west', coordinationKind:'voter'},
+  {...base, id:'south-1', address:'south:9100', dataCenter:'dc-south', coordinationKind:'voter'},
+];
+const original = geometry.computeTopologyLayout(members, 1200, 800);
+const transferred = geometry.computeTopologyLayout([...members].reverse().map(n => ({...n, coordinationKind: n.id === 'west-1' ? 'leader' : 'voter'})), 1200, 800);
+for (const region of original.regions) {
+  const next = transferred.regions.find(r => r.dataCenter === region.dataCenter);
+  assert.equal(next.x, region.x, 'Leader transfer must not move a datacenter');
+  assert.equal(next.y, region.y, 'Leader transfer must not rotate datacenter slots');
+}
+for (const [id, node] of original.nodes) {
+  const next = transferred.nodes.get(id);
+  assert.equal(next.x, node.x, 'role changes must not swap member slots');
+  assert.equal(next.y, node.y);
+}
+const restarted = geometry.computeTopologyLayout(members.map(n => n.id === 'east-1' ? {...n, id:'z-new-instance', coordinationKind:'voter'} : n), 1200, 800);
+assert.equal(restarted.nodes.get('z-new-instance').x, original.nodes.get('east-1').x, 'restart at the same address preserves position');
+assert.equal(restarted.nodes.get('z-new-instance').y, original.nodes.get('east-1').y);
+const changedLayout = {...original, regions: original.regions.map(r => ({...r, x:r.x+100, radius:r.radius+20}))};
+engine.reset();
+engine.step(cluster, original, 1/60, false, 1);
+engine.step(cluster, changedLayout, 1/60, false, 1);
+const intermediate = engine.getSmoothedLayout(changedLayout).regions[0];
+assert.ok(intermediate.x > original.regions[0].x && intermediate.x < changedLayout.regions[0].x, 'region centers transition with their members');
+assert.ok(intermediate.radius > original.regions[0].radius && intermediate.radius < changedLayout.regions[0].radius, 'region bounds transition smoothly');
+engine.step(cluster, changedLayout, 1/60, false, 1, true);
+assert.equal(engine.getSmoothedLayout(changedLayout).regions[0].x, changedLayout.regions[0].x, 'reduced motion snaps region centers');
+console.log('Datacenter placement, role changes, restart identity and region transition regression checks passed.');
+
+engine.reset();
+engine.step(cluster, original, 1/60, false, 1);
+assert.ok(engine.getSmoothedLayout(original).regions[0].opacity < 1, 'new datacenter fades in');
+engine.step(cluster, {nodes:new Map(), regions:[]}, 1/60, false, 1);
+assert.equal(engine.getSmoothedLayout({nodes:new Map(),regions:[]},true).regions.length,3,'departed datacenter fades out');
+for(let i=0;i<120;i++)engine.step(cluster,{nodes:new Map(),regions:[]},1/60,false,1);
+assert.equal(engine.getSmoothedLayout({nodes:new Map(),regions:[]},true).regions.length,0,'departed datacenter cache reclaimed');
+engine.reset();
+const eventCluster={...cluster,events:[{id:'election',type:'CoordinationRoleChangedEvent',targetNode:'n',timestamp:Date.now(),summary:'协调观测：Leader 1 → 2',severity:'success'}]};
+engine.step(eventCluster,layout(base),1/60,false,1);
+assert.equal(engine.getNodeNotices().length,1,'real coordination event highlights observed target');

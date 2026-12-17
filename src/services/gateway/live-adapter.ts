@@ -156,9 +156,9 @@ export class LiveVividGatewayAdapter implements ClusterGatewayClient {
     const data = (await res.json()) as GatewaySnapshotResponse;
     return {
       // 本机身份来自健康接口，不能从 Leader 角色或 UNKNOWN 可达性推断。
-      localNodeId: connection.ok && typeof connection.health?.localNodeId === 'string'
-        ? connection.health.localNodeId
-        : undefined,
+      localNodeId: typeof data.localNodeId === 'string' ? data.localNodeId
+        : connection.ok && typeof connection.health?.localNodeId === 'string'
+          ? connection.health.localNodeId : undefined,
       telemetry: data.telemetry,
       snapshotRevision: data.snapshotRevision ?? 0,
       nodes: Array.isArray(data.nodes) ? data.nodes : [],
