@@ -1,6 +1,7 @@
 import type { ClusterStoreRecord } from '@/types/coordination';
 import type { ManagedCluster } from '@/types/console';
 import type { ClusterGatewayClient } from './client';
+import type { ShardAction, ShardActionBody, ShardActionResult, ShardCheck, ShardDescriptor, ShardDetail, ShardDirectory } from '@/types/shards';
 import type {
   GatewayAuthMeResponse,
   GatewayHealthResponse,
@@ -33,6 +34,38 @@ async function storeResponseError(response: Response, action: string): Promise<E
  * Enforces client-side read-only guards and passes Bearer tokens cleanly.
  */
 export class LiveVividGatewayAdapter implements ClusterGatewayClient {
+  private async shardRequest<T>(cluster: ManagedCluster, path: string, body?: ShardActionBody): Promise<T> {
+    if (cluster.gateway.mode !== 'live') throw new Error('仿真集群不提供真实分片观测或管理');
+    if (body && cluster.gateway.accessMode === 'readonly') throw new Error('当前网关为只读模式');
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 12_000);
+    try {
+      const response = await fetch(`${cleanBase(cluster.gateway.endpointUrl)}/shards${path}`, {
+        method: body ? 'POST' : 'GET', headers: buildHeaders(cluster.gateway.authToken, !!body),
+        body: body ? JSON.stringify(body) : undefined, signal: controller.signal,
+      });
+      if (body && response.status >= 500) throw new Error('管理请求结果未知，请只读查询分片配置和准备进度，不要直接重试');
+      if (!response.ok) throw await storeResponseError(response, '分片请求');
+      return await response.json() as T;
+    } catch (error) {
+      if (body && error instanceof Error && (error.name === 'AbortError' || error instanceof TypeError || error.name === 'SyntaxError')) {
+        throw new Error('管理请求结果未知，请只读查询分片配置和准备进度，不要直接重试');
+      }
+      throw error;
+    } finally { window.clearTimeout(timer); }
+  }
+
+  fetchShards(cluster: ManagedCluster): Promise<ShardDirectory> { return this.shardRequest(cluster, ''); }
+  observeShard(cluster: ManagedCluster, id: number): Promise<ShardDetail> { return this.shardRequest(cluster, `/${id}`); }
+  async checkShard(cluster: ManagedCluster, id: number): Promise<{ check: ShardCheck; error: string }> { return this.shardRequest(cluster, `/${id}/check`); }
+  locateShard(cluster: ManagedCluster, type: 'actor' | 'store', first: string, second: string): Promise<ShardDescriptor> {
+    const query = new URLSearchParams(type === 'actor' ? { type, kind: first, name: second } : { type, namespace: first, key: second });
+    return this.shardRequest(cluster, `/locate?${query}`);
+  }
+  shardAction(cluster: ManagedCluster, id: number, action: ShardAction, body: ShardActionBody): Promise<ShardActionResult> {
+    return this.shardRequest(cluster, `/${id}/${action}`, body);
+  }
+  shardNode(cluster: ManagedCluster, id: number, nodeId: number): Promise<unknown> { return this.shardRequest(cluster, `/${id}/nodes/${nodeId}?credentials=true`); }
   async testConnection(
     endpointUrl: string,
     authToken?: string

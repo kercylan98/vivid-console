@@ -132,6 +132,33 @@ Vivid Console 通过开放、解耦的 **HTTP + WebSocket JSON 协议** 对接�
 
 节点 `cpuPercent` 没有进程 CPU 采样时为 `null`；协调心跳与选举窗口未从实际运行配置取得时也为 `null`，不将消息吞吐推算或框架默认常数当作运行期观测。前端对此显示未观测。
 
+### 数据分片观察与管理
+
+控制组协调面板和业务数据分片分别展示。分片接口使用当前网关连接的 `clusteradmin.Client`，管理命令只发送一次，不转发到其他网关，也不自动追随 Leader 重试。
+
+| 方法与路径 | 用途 |
+| :--- | :--- |
+| `GET /api/v1/shards` | 初始目录，返回 `shards`、`scope: "gateway-local"`、`auditConfigured` |
+| `GET /api/v1/shards/locate?type=actor&kind=K&name=N` | 按 Actor 身份只读定位，不激活实例 |
+| `GET /api/v1/shards/locate?type=store&namespace=N&key=K` | 按存储键只读定位，不读取值 |
+| `GET /api/v1/shards/{id}` | 所选本地副本的安全完成点观察；未托管或采样失败返回 503 |
+| `GET /api/v1/shards/{id}/check` | 独立的有界多数派读取；返回 `check` 和 `error`，失败也保留分类和检查时间 |
+| `GET /api/v1/shards/{id}/nodes/{nodeId}` | 成员准备进度；默认不返回引导凭据 |
+| `POST /api/v1/shards/{id}/prepare` | `{"group":"...","nodeId":4,"address":"host:port"}` 准备成员 |
+| `POST /api/v1/shards/{id}/add` | `{"group":"...","nodeId":4}` 接纳已启动的成员为 Learner |
+| `POST /api/v1/shards/{id}/change` | `{"group":"...","expectedVersion":1,"voters":[1,2,3],"learners":[4]}` 提交完整角色配置 |
+| `POST /api/v1/shards/{id}/replace` | `{"group":"...","oldId":3,"learnerId":4,"expectedRevision":0}` 声明替换；取消使用 `cancel:true` 和当前意图版本 |
+
+响应中的 Vivid 原生对象保留 Go 字段命名，例如目录的 `ID`、`Group`、`Local`，观察的 `ObservedAt`、`Status`、`Replicas`、`Capacity`、`Requests`。观察响应包含 `observation`、同一采样边界的 `configuration`、`configurationError`。目录的 `InitialReplicas` 是初始声明，当前角色必须看观察中的副本与配置。`MatchKnown:false` 不得显示为已追平。请求计数、耗时累计与最大值仅属于该本地副本本次运行；均值不是 P99。
+
+本地观察不会执行多数派读取。`check.State` 为 `available`、`unavailable` 或 `unknown`，只解释该次读取；轮询不得自动调用 Check，也不能用其结果授权后续写入或接管。界面一次只采集所选分片。采样排队超时与没有本地副本均不表示业务数据丢失。
+
+分片写接口要求管理模式及对应集群的 `coord:promote` 权限。所有请求绑定目录中的完整 `group`；新成员 ID 和广告地址必须符合网关 `ShardNodes` 允许清单，后续接纳、角色变更和替换继续校验该限制。空清单拒绝新增成员，初始成员身份仍可用于角色配置。`credentials=true` 只向具备相同写权限的管理员显式返回准备凭据；普通查询、观测和审计不包含凭据。
+
+写响应 `outcome:"accepted"` 表示命令已接纳，替换仍须查询配置阶段；503 的 `outcome:"unknown"` 表示结果未知。客户端不得自动重发，应读取成员准备和配置后核对。Console 在当前浏览器会话保留待核对标记，只有显式确认后才解除。浏览器管理输入仅接受 JavaScript 可精确表示的正整数；更大节点 ID 或配置版本请使用 Go 运维工具。
+
+可配置 `OnShardAction` 接收管理结果审计事件，包含时间、操作者、集群、分片、动作及结果，不包含 Token 或引导凭据。`auditConfigured:false` 表示服务端未配置审计回调，浏览器记录不构成服务端持久化审计。
+
 ---
 
 ## 3. WebSocket 实时流 (`WS /api/v1/stream`)

@@ -7,6 +7,7 @@
 - RBAC 角色与集群作用域鉴权（`super_admin` / `operator` / `viewer`）
 - 单 IP 令牌桶限流（`NewIPRateLimiter`）与 WebSocket 全局/单 IP 连接数保护（`NewWSConnectionGuard`）
 - O(1) 内存预序列化 Snapshot 缓存钩子（`CachedSnapshot`），高并发读取零 Raft 穿透
+- 业务数据分片目录、身份/键定位、本地观察与显式多数派检查；独立于控制组的成员准备、接纳、角色变更与替换
 
 ## 安装
 
@@ -88,3 +89,19 @@ func main() {
 ## 完整多节点聚合参考实现
 
 如需查看如何通过跨节点 `@console-agent` Actor 采集各节点 `pkg/metrics`、调用 `admin.LookupOwnership` 追踪虚拟 Actor、预序列化 `CachedSnapshot` 并向画布推送 `edge_flow` 实时流光，请直接参考 [deploy/cmd/vivid-node/main.go](../deploy/cmd/vivid-node/main.go)。
+
+## 数据分片管理
+
+启用 Vivid 原生分片后，Console 的「协调与存储」页面可按 Actor 身份或存储键定位分片，展示所选本地副本容量、复制进度与请求样本。多数派检查由独立按钮触发，普通页面刷新不会发起强一致检查。未托管的分片不会生成虚假的健康样本。
+
+分片成员写操作使用现有 `coord:promote` 权限，还需在网关配置中显式允许新成员身份和地址：
+
+```go
+ShardNodes: map[uint64]string{4: "10.16.1.14:9100"},
+OnShardAction: func(event gateway.ShardActionAudit) {
+    // 将不含凭据的事件写入部署方的审计系统。
+    log.Printf("shard=%d action=%s outcome=%s user=%s", event.Shard, event.Action, event.Outcome, event.Username)
+},
+```
+
+空允许清单拒绝新增成员；回调未配置时页面明确提示无服务端审计。网关只操作当前节点的所选分片，不自动转发 Leader 或重试写入。准备、接纳、变更、替换与取消的请求格式、未知结果核对以及凭据权限见 [协议说明](../PROTOCOL.md#数据分片观察与管理)。

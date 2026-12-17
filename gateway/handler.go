@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -41,6 +42,10 @@ type Config struct {
 	CachedSnapshot func() ([]byte, bool)
 	// OnStoreMutated optional hook notified when a key is created/updated/deleted via HTTP.
 	OnStoreMutated func(namespace, key string, deleted bool)
+	// ShardNodes 明确允许 PrepareNode 接纳的稳定编号和广告地址；空表不开放接纳。
+	ShardNodes map[uint64]string
+	// OnShardAction 接收操作结果供应用保存审计；不包含令牌或引导凭据。
+	OnShardAction func(ShardActionAudit)
 	// StreamUpgrade optional WebSocket /stream handler (plug in coder/websocket or gorilla/websocket).
 	StreamUpgrade http.HandlerFunc
 }
@@ -52,6 +57,7 @@ type Handler struct {
 }
 
 func NewHandler(cfg Config) *Handler {
+	cfg.ShardNodes = maps.Clone(cfg.ShardNodes)
 	if cfg.AccessMode == "" {
 		cfg.AccessMode = AccessModeReadOnly
 	}
@@ -102,6 +108,12 @@ func (h *Handler) registerRoutes() {
 	h.mux.HandleFunc("POST /api/v1/nodes/{id}/drain", h.requirePermission(PermNodeDrain, h.handleDrainNode))
 	h.mux.HandleFunc("POST /api/v1/virtual-actors/{kind}/{name}/revoke", h.requirePermission(PermActorRevoke, h.handleRevokeOwnership))
 	h.mux.HandleFunc("POST /api/v1/coordination/promote", h.requirePermission(PermCoordPromote, h.handlePromoteLearner))
+	h.mux.HandleFunc("GET /api/v1/shards", h.requirePermission(PermClusterRead, h.handleShards))
+	h.mux.HandleFunc("GET /api/v1/shards/locate", h.requirePermission(PermClusterRead, h.handleLocateShard))
+	h.mux.HandleFunc("GET /api/v1/shards/{id}", h.requirePermission(PermClusterRead, h.handleObserveShard))
+	h.mux.HandleFunc("GET /api/v1/shards/{id}/check", h.requirePermission(PermClusterRead, h.handleCheckShard))
+	h.mux.HandleFunc("GET /api/v1/shards/{id}/nodes/{nodeId}", h.requirePermission(PermClusterRead, h.handleShardNode))
+	h.mux.HandleFunc("POST /api/v1/shards/{id}/{action}", h.requireShardPermission(h.handleShardAction))
 	h.mux.HandleFunc("PUT /api/v1/store/{namespace}/{key}", h.requirePermission(PermStoreWrite, h.handleUpsertStore))
 	h.mux.HandleFunc("GET /api/v1/store/{namespace}/{key}", h.requirePermission(PermStoreRead, h.handleGetStore))
 	h.mux.HandleFunc("DELETE /api/v1/store/{namespace}/{key}", h.requirePermission(PermStoreWrite, h.handleDeleteStore))

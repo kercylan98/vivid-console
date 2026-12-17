@@ -41,3 +41,17 @@ docker compose -f deploy/docker-compose.yml kill worker-west-01
 # 3. 节点重新上线加入集群
 docker compose -f deploy/docker-compose.yml start worker-east-01 worker-west-01
 ```
+
+## 4. 接入业务数据分片
+
+默认 Compose 用于演示控制组与 Actor 集群，不代表已经启用业务数据分片。`vivid-node` 可通过 `VIVID_SHARDING_OPTIONS` 接收 Vivid 原生 `ClusterShardingOptions` JSON；参与节点需使用一致的分片目录、地域与存储策略，并分别设置本地 `NodeID`、`Path` 及创建/恢复选项。例：
+
+```json
+{"Shards":[{"Voters":[1,2,3],"MinDataCenters":2},{"Voters":[1,2,3],"MinDataCenters":2}],"DataCenters":{"1":"dc-east","2":"dc-west","3":"dc-south","4":"dc-east"},"NodeID":1,"Path":"/data/shards","Create":true}
+```
+
+所有初始成员地址仍由 `VIVID_COORD_MEMBERS` 声明。`Create:true` 仅用于首次创建，恢复已有数据时须按 Vivid 的恢复规则设置；不得通过更改分片数量或目录来搬迁持久化数据。已启用分片的节点网关会自动公开目录与本地观察，前端「协调与存储」页面可直接使用。
+
+允许 Console 准备新成员时，还需配置 `VIVID_SHARD_ADMISSION_NODES="4=node-4:9100"`，格式与 `VIVID_COORD_MEMBERS` 相同。运行在管理模式且具备对应权限后，页面才允许单次发送管理命令。该清单限制节点 ID 与广告地址，不等于授予投票权；成员仍须通过准备、启动、接纳和完整角色变更流程。部署程序输出不包含凭据的分片动作审计日志，审计日志的留存由部署方配置。
+
+分片运维接口只面向当前网关的本地副本。若其不是所选分片 Leader，请切换到目标节点网关，不要反复提交相同写请求。结果未知时先读取准备进度与配置核对，故障期间仍遵循各分片的多数派边界。

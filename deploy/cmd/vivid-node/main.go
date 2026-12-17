@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"math/rand/v2"
 	"net/http"
@@ -766,6 +767,19 @@ func main() {
 			RebalanceInterval:    20 * time.Second,
 		}))
 	}
+	// 分片声明沿用 Vivid 原生选项，不由 Console 推导投票权或改写持久化目录。
+	if raw := os.Getenv("VIVID_SHARDING_OPTIONS"); raw != "" {
+		var sharding vivid.ClusterShardingOptions
+		decoder := json.NewDecoder(strings.NewReader(raw))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&sharding); err != nil {
+			log.Fatalf("invalid VIVID_SHARDING_OPTIONS: %v", err)
+		}
+		if decoder.Decode(new(any)) != io.EOF {
+			log.Fatal("invalid VIVID_SHARDING_OPTIONS: one JSON object required")
+		}
+		clusterOpts = append(clusterOpts, vivid.WithActorSystemClusterSharding(sharding))
+	}
 
 	var coordNodeID uint64
 	if rawID := os.Getenv("VIVID_COORD_NODE_ID"); rawID != "" {
@@ -915,6 +929,11 @@ func main() {
 				return ag.enrich(base, system, admin)
 			},
 			OnStoreMutated: ag.trackKey,
+			ShardNodes:     parseCoordMembers(os.Getenv("VIVID_SHARD_ADMISSION_NODES")),
+			OnShardAction: func(audit gateway.ShardActionAudit) {
+				// 默认写至节点日志，持久化和集中收集由部署方负责；不记录引导凭据。
+				log.Printf("shard_action cluster=%q user=%q shard=%d action=%q outcome=%q", audit.Cluster, audit.Username, audit.Shard, audit.Action, audit.Outcome)
+			},
 			RemoteDrain: func(ctx context.Context, targetNodeID string) error {
 				_, _, nodes, _ := observer.LatestState()
 				for _, n := range nodes {

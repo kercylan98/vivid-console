@@ -15,7 +15,7 @@ export function QuorumPanel() {
 
   return (
     <Panel
-      title="Raft 协调组与多数派配置"
+      title="控制组 · Raft 协调与多数派配置"
       subtitle="管理 Voter / Learner 角色与 WAL 日志复制进度（成员发现不自动授予投票权）"
       actions={
         <Badge tone={coordination.quorumHealthy === null ? 'gold' : coordination.quorumHealthy ? 'up' : 'error'} dot mono>
