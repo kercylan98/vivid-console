@@ -4,7 +4,7 @@ import type {
   ClusterReachability,
   NodeCoordinationKind,
 } from '@/types/cluster';
-import type { EventSeverity, PacketKind } from '@/types/telemetry';
+import type { ClusterEventType, EventSeverity, PacketKind } from '@/types/telemetry';
 import type { VirtualActorStatus } from '@/types/virtual-actor';
 
 export interface SemanticMeta {
@@ -119,6 +119,7 @@ export const COORDINATION_KIND_META: Record<NodeCoordinationKind, SemanticMeta> 
 };
 
 export const VIRTUAL_ACTOR_STATUS_META: Record<VirtualActorStatus, SemanticMeta> = {
+  UNKNOWN: { label:'归属未验证',shortLabel:'UNKNOWN',tone:'removed',description:'当前归属查询失败，保留历史代次；不把旧归属作为当前归属' },
   ACTIVE: {
     label: '已激活',
     shortLabel: 'ACTIVE',
@@ -149,6 +150,8 @@ export const PACKET_KIND_META: Record<
   PacketKind,
   { label: string; shortLabel: string; colorVar: string; description: string }
 > = {
+  telemetry: { label: '节点采集请求 / 应答', shortLabel: '采集', colorVar: '--text-muted', description: '真实采集请求、应答及失败；红色中断表示请求失败，不表示已送达目标' },
+  connection: { label: 'Remoting 连接事件', shortLabel: '连接', colorVar: '--status-joining', description: '各节点实际观测到的握手完成、连接断开、连接失败和发送失败；连接事件不等于业务报文' },
   gossip: {
     label: 'Gossip 成员同步',
     shortLabel: 'Gossip',
@@ -186,4 +189,21 @@ export const SEVERITY_TONE: Record<EventSeverity, SemanticMeta['tone']> = {
   success: 'up',
   warning: 'leaving',
   error: 'error',
+};
+
+
+export const EVENT_TYPE_LABEL: Record<ClusterEventType, string> = {
+  NodeLifecycleChangedEvent: '成员状态',
+  NodeReachabilityChangedEvent: '可达性变化',
+  RemotingConnectionFailedEvent: '连接失败',
+  RemotingEnvelopSendFailedEvent: '发送失败',
+  RemotingInboundConnectionEstablishedEvent: '入站连接',
+  RemotingOutboundConnectionEstablishedEvent: '出站连接',
+  RemotingConnectionClosedEvent: '连接断开',
+  ClusterMembersChangedEvent: '成员视图',
+  ClusterReachabilityChangedEvent: '探测视图',
+  VirtualActorMigratedEvent: 'Actor 迁移',
+  VirtualActorFailoverEvent: '故障接管',
+  CoordinationRoleChangedEvent: '协调角色',
+  ClusterStoreUpdatedEvent: '存储更新',
 };

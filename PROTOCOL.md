@@ -64,8 +64,8 @@ Vivid Console 通过开放、解耦的 **HTTP + WebSocket JSON 协议** 对接�
       "coordinationKind": "leader",
       "coordinationNodeId": 1,
       "hostsVirtualActors": true,
-      "drainProgress": 0,
-      "fenceProgress": 0,
+      "drainProgress": null,
+      "fenceProgress": null,
       "createdAt": 1765800000000,
       "remoting": {
         "inboundConnections": 6,
@@ -85,7 +85,7 @@ Vivid Console 通过开放、解耦的 **HTTP + WebSocket JSON 协议** 对接�
         "ratesKnown": true,
         "internalActorProcessedPerSec": 2180,
         "businessRequestsPerSec": null,
-        "businessScope": "demo.virtualTick",
+        "businessScope": "deployment.probe",
         "admissionRejectedPerSec": 0,
         "mailboxPausedCount": 0,
         "deathLettersTotal": 0,
@@ -128,11 +128,11 @@ Vivid Console 通过开放、解耦的 **HTTP + WebSocket JSON 协议** 对接�
 | `PUT /api/v1/store/{namespace}/{key}` | `{"value": "...", "expectedRevision": ""}` | 省略或空 `expectedRevision` 调用 `Store.Create`，否则解析完整版本令牌后调用 `Store.CompareAndSwap` |
 | `DELETE /api/v1/store/{namespace}/{key}?revision=TOKEN` | URL 编码的完整版本令牌 | `Store.Delete(ctx, key, revision)` |
 
-共享存储的 `revision` 是不透明字符串，包含共识组身份和日志位置；前端必须完整保存并原样提交，不得转为数字或跨键、分片及灾备历史比较。模拟模式的 `simulation:N` 仅供本地演示，不可提交给真实网关。节点、观测快照的 `revision` 仍是数字。
+共享存储的 `revision` 是不透明字符串，包含共识组身份和日志位置；前端必须完整保存并原样提交，不得转为数字或跨键、分片及灾备历史比较。节点、观测快照的 `revision` 仍是数字。
 
 共享存储错误区分版本冲突（409）、容量保护（507）、接纳额度（429）与不可用（503）。写入结果未知时返回 503 和 `{"outcome":"unknown","error":"..."}`；调用方须先一致性读取核对，不得直接重试写入。本文的 `value` 是文本编辑接口，不能无损表示任意二进制数据。
 
-`quorumHealthy: null` 表示未取得当前多数派可用性的独立证据；已知 Leader、成员 Up 和本地日志位置均不构成多数派授权。共享存储记录列表只包含网关跟踪的键，不是全群扫描或容量统计。归属撤销要求运维人员已停止或可靠隔离旧所有者，接口不代替隔离动作。
+参考节点显式启用主动采集时，每轮以 1200ms 预算调用控制组 `admin.Check`，输出 `quorumCheck: {state, checkedAt, validForMs, term, index, error?}`；默认有效期至少 15000ms（低频采集时为三倍采集间隔）。`available` 且任期匹配时 `quorumHealthy` 为 true，`unavailable` 为 false，取消或任期变化为 null。前端在证据过期后恢复未验证。该周期探测是参考节点的主动观测策略，嵌入网关与业务分片界面不自动增加 Check。`quorumHealthy: null` 表示未取得当前多数派可用性的独立证据；已知 Leader、成员 Up 和本地日志位置均不构成多数派授权。共享存储记录列表只包含网关跟踪的键，不是全群扫描或容量统计。归属撤销要求运维人员已停止或可靠隔离旧所有者，接口不代替隔离动作。
 
 协调成员的 `online` 和 `matchIndex` 没有独立观测来源时同样为 `null`，不将本节点 Commit/Applied 当作每个远端副本的复制进度。
 
@@ -199,7 +199,7 @@ Vivid Console 通过开放、解耦的 **HTTP + WebSocket JSON 协议** 对接�
 
 ### 3.3 边缘流量聚合帧 (`edge_flow`)
 
-仅以实际按边/协议记录的计数生成 `observation: "observed"` 流量。已测量窗口为空时使用 `no_observed_traffic`，没有埋点则使用 `unknown`；未知不能以固定值、随机端点、成员关系或 Actor 归属推算流量。参考节点未提供该埋点，因此发送 `unknown`，前端不播放伪造流光。以下仅为协议格式示例：
+仅以实际按边/协议记录的计数生成 `observation: "observed"` 流量。已测量窗口为空时使用 `no_observed_traffic`，没有埋点则使用 `unknown`；未知不能以固定值、随机端点、成员关系或 Actor 归属推算流量。参考节点提供 `telemetry`（实际跨节点采集请求、成功回复及失败尝试）、`business`（成功部署探测对应的逻辑请求与回复）和 `connection`（真实 Remoting 连接建立、关闭、连接失败、发送失败事件）观测。端点以当前节点实例 ID 标识，地址无法唯一匹配时只保留事件，不画边；`rate` 支持小数，窗口内没有成功采样时保持 `unknown`。这些是逻辑应答端点，不表示中间路由。Raft/Gossip 等未埋点协议仍未知。以下仅为协议格式示例：
 ```json
 {
   "type": "edge_flow",
@@ -257,13 +257,25 @@ Vivid Console 通过开放、解耦的 **HTTP + WebSocket JSON 协议** 对接�
 ## 5. 指标口径与采集元数据
 
 - `internalActorProcessedPerSec` 来自 `messages_processed_total` 的差值，包含内部 Actor、框架协议与采集开销，不是业务 TPS。
-- `businessRequestsPerSec` 为可空值，仅由真实业务处理边界计数；`businessScope` 声明范围，参考节点只统计 `demo.virtualTick`，包含保存失败尝试，不表示提交数。
+- `businessRequestsPerSec` 为可空值，仅由真实业务处理边界计数；`businessScope` 声明范围，参考节点只统计 `deployment.probe`，包含保存失败尝试，不表示提交数。
 - `remotingEnvelopsPerSec` 与 `remotingBytesPerSec` 为本地发送计数速率，包含全部 Remoting 流量，跨节点相加不表示独立业务请求数。
 - `admissionRejectedPerSec` 来自实际准入拒绝事件；`pendingEnvelops` 为端点队列采样，不是全部入口或业务邮箱积压。
 - `coordinationLatencyMs` 没有实际测量时为 `null`。`memoryLimitMB=0` 表示未观测限制；连接建立计数是启动后累计值，不是当前活动连接数。
 
 每个节点的 `runtime` 返回 `sampledAt`（Unix ms）、`windowMs`、`ratesKnown`、`businessScope`。首次观察、计数回退或节点重启没有速率依据，`ratesKnown=false`，前端显示未观测。聚合 `metrics` 还返回 `source: "node_counters"`、`sampledNodes`、`expectedNodes`、`rateSampledNodes`、`windowStart/windowEnd`；后两项是各节点窗口并集，不保证节点时钟同步，缺少节点不能视为零负载。
 
-快照和 `snapshot_patch.telemetry` 声明 `enabled`、`intervalMs`、`demoTrafficEnabled`、`trafficObservation`。参考节点默认遥测开启、1600ms间隔，演示写入关闭；分别由 `VIVID_TELEMETRY_ENABLED` 与 `VIVID_DEMO_TRAFFIC_ENABLED` 控制。关闭采集不关闭底层集群协议或用户显式查询。保留上次样本时必须保留原采样时间，不能冒充当前值。
+快照和 `snapshot_patch.telemetry` 声明 `enabled`、`intervalMs`、`deploymentWorkloadEnabled`、`trafficObservation`。参考节点默认遥测开启、1600ms间隔，部署探测请求关闭；分别由 `VIVID_TELEMETRY_ENABLED` 与 `VIVID_DEPLOYMENT_WORKLOAD_ENABLED` 控制。关闭采集不关闭底层集群协议或用户显式查询。保留上次样本时必须保留原采样时间，不能冒充当前值。
 
-Virtual Actor 的 `stateObserved=false` 表示仅取得归属，不能把默认 `snapshotBytes/messageCount/lastActiveAt` 当成状态测量；演示业务确认后可标记该范围的状态观察。
+Virtual Actor 的 `stateObserved=false` 表示仅取得归属，不能把默认 `snapshotBytes/messageCount/lastActiveAt` 当成状态测量；部署探测请求确认后可标记该范围的状态观察。
+
+
+### Access-policy clarification
+
+`health.publicRead` is true only for a read-only gateway explicitly permitting anonymous read. Admin mode requires authentication regardless of `AllowAnonymousRead`. Empty principal scopes grant no access; wildcard access requires `"*"`. `/stream` checks cluster read permission and scope before upgrade. Query credentials are accepted only on the WebSocket route; normal HTTP uses the Authorization header. Authenticated snapshots use `Cache-Control: private, no-store`.
+
+`telemetry.deploymentWorkloadEnabled` describes an optional deployment-owned probe application, not a Console data source or customer-traffic claim. Uninstrumented business rates are null. Virtual Actor `status: "UNKNOWN"` means current ownership lookup failed; a historical owner is not exposed as current. `PASSIVATED` requires a successful lookup reporting no owner.
+
+
+`edge_flow.flows[]` 可附带 `label`、`outcome: "ok" | "failed" | "closed"`、`count`、`oneShot`。失败/断开以中断边和终止标记表达，不产生成功到达涟漪；`oneShot` 不作为持续速率循环播放。入站连接事件保留历史，由出站观察负责连接建立动画，避免重复。
+
+节点 `drainProgress`、`fenceProgress` 为可空观测值。框架未公开进度时必须返回 `null`，不可用默认零值伪装进度。成员不可达不等于会话已开始封禁：FailureTimeout 属于调用方对同一会话版本的连续观察窗口，没有全局节点封禁截止时间。成员/可达性变化使用 `NodeLifecycleChangedEvent` / `NodeReachabilityChangedEvent`，不能推算成 Gossip 报文数量。

@@ -3,7 +3,7 @@ import type { ManagedCluster, NewNodeInput } from '@/types/console';
 
 /**
  * Clean abstraction separating Vivid Console UI from the underlying cluster transport.
- * Implementations can target either the built-in real-time simulation engine or a live
+ * Implementations target a live
  * Go Vivid Admin HTTP/WebSocket gateway backed by pkg/clusteradmin + EventStream.
  */
 export interface ClusterGatewayClient {

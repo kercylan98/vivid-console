@@ -8,24 +8,26 @@ import (
 	"time"
 
 	"github.com/kercylan98/vivid"
+	"github.com/kercylan98/vivid-console/deploy/workload"
 	"github.com/kercylan98/vivid-console/gateway"
+	"github.com/kercylan98/vivid/pkg/clusteradmin"
 	"github.com/kercylan98/vivid/pkg/metrics"
 )
 
 const (
-	demoRequestsCounter      = "console_demo_business_requests_total"
+	probeRequestsCounter     = workload.RequestsCounter
 	admissionRejectedCounter = "console_admission_rejected_total"
-	demoBusinessScope        = "demo.virtualTick"
+	probeBusinessScope       = workload.Scope
 )
 
 type collectionOptions struct {
-	Telemetry, Demo                 bool
-	TelemetryInterval, DemoInterval time.Duration
+	Telemetry, Workload                 bool
+	TelemetryInterval, WorkloadInterval time.Duration
 }
 
 func readCollectionOptions(getenv func(string) string) (collectionOptions, error) {
-	options := collectionOptions{Telemetry: true, TelemetryInterval: 1600 * time.Millisecond, DemoInterval: 900 * time.Millisecond}
-	for name, target := range map[string]*bool{"VIVID_TELEMETRY_ENABLED": &options.Telemetry, "VIVID_DEMO_TRAFFIC_ENABLED": &options.Demo} {
+	options := collectionOptions{Telemetry: true, TelemetryInterval: 1600 * time.Millisecond, WorkloadInterval: 900 * time.Millisecond}
+	for name, target := range map[string]*bool{"VIVID_TELEMETRY_ENABLED": &options.Telemetry, "VIVID_DEPLOYMENT_WORKLOAD_ENABLED": &options.Workload} {
 		if value := strings.TrimSpace(getenv(name)); value != "" {
 			parsed, err := strconv.ParseBool(value)
 			if err != nil {
@@ -34,7 +36,7 @@ func readCollectionOptions(getenv func(string) string) (collectionOptions, error
 			*target = parsed
 		}
 	}
-	for name, target := range map[string]*time.Duration{"VIVID_TELEMETRY_INTERVAL": &options.TelemetryInterval, "VIVID_DEMO_TRAFFIC_INTERVAL": &options.DemoInterval} {
+	for name, target := range map[string]*time.Duration{"VIVID_TELEMETRY_INTERVAL": &options.TelemetryInterval, "VIVID_DEPLOYMENT_WORKLOAD_INTERVAL": &options.WorkloadInterval} {
 		if value := strings.TrimSpace(getenv(name)); value != "" {
 			parsed, err := time.ParseDuration(value)
 			if err != nil || parsed < 100*time.Millisecond || parsed > time.Minute {
@@ -67,7 +69,7 @@ func runCollectionLoop(ctx context.Context, enabled bool, interval time.Duration
 }
 
 func (o collectionOptions) observation() *gateway.TelemetryDTO {
-	return &gateway.TelemetryDTO{Enabled: o.Telemetry, IntervalMs: int(o.TelemetryInterval.Milliseconds()), DemoTrafficEnabled: o.Demo, TrafficObservation: "unknown"}
+	return &gateway.TelemetryDTO{Enabled: o.Telemetry, IntervalMs: int(o.TelemetryInterval.Milliseconds()), DeploymentWorkloadEnabled: o.Workload, TrafficObservation: "unknown"}
 }
 
 type counterRates struct {
@@ -96,9 +98,10 @@ func ratesBetween(previous, current *agentTelemetryReply) counterRates {
 
 func metricSnapshotReply(collector *metrics.DefaultMetrics) *agentTelemetryReply {
 	snap := collector.Snapshot()
-	return &agentTelemetryReply{SampledAt: time.Now().UnixNano(),
+	_, businessObserved := snap.Counter(probeRequestsCounter)
+	return &agentTelemetryReply{SampledAt: time.Now().UnixNano(), BusinessObserved: businessObserved,
 		InternalActorProcessedTotal: snap.CounterOrZero(metrics.MessagesProcessedTotalCounter),
-		BusinessRequestsTotal:       snap.CounterOrZero(demoRequestsCounter),
+		BusinessRequestsTotal:       snap.CounterOrZero(probeRequestsCounter),
 		AdmissionRejectedTotal:      snap.CounterOrZero(admissionRejectedCounter),
 		EnvelopsSent:                snap.CounterOrZero(metrics.RemotingEnvelopSentTotalCounter), EnvelopsRecv: snap.CounterOrZero(metrics.RemotingEnvelopReceivedTotalCounter),
 		BytesSent: snap.CounterOrZero(metrics.RemotingBytesSentTotalCounter), BytesRecv: snap.CounterOrZero(metrics.RemotingBytesReceivedTotalCounter),
@@ -124,4 +127,24 @@ func (ag *liveAggregator) collectStoreRecords(system vivid.ActorSystem) {
 	ag.mu.Lock()
 	ag.storeRecords = records
 	ag.mu.Unlock()
+}
+
+// Keep unknown and failed checks distinct; a leader alone is not quorum evidence.
+func applyQuorumCheck(coord *gateway.CoordinationDTO, check clusteradmin.ShardCheck, validForMs int64) {
+	coord.QuorumCheck = &gateway.QuorumCheckDTO{State: check.State, CheckedAt: check.CheckedAt.UnixMilli(), ValidForMs: validForMs, Term: check.Term, Index: check.Index, Error: check.Error}
+	coord.QuorumHealthy = nil
+	if check.State == "available" && check.Term == coord.Term {
+		healthy := true
+		coord.QuorumHealthy = &healthy
+	} else if check.State == "unavailable" {
+		healthy := false
+		coord.QuorumHealthy = &healthy
+	}
+}
+
+func (ag *liveAggregator) businessScope() string {
+	if ag.collection.Workload {
+		return workload.Scope
+	}
+	return ""
 }

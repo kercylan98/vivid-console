@@ -150,7 +150,7 @@ func TestGateway_SharedStoreCASAndReadonly(t *testing.T) {
 	if coordination := ReadCoordination(admin); coordination.LeaderNodeID == 0 || coordination.QuorumHealthy != nil || coordination.HeartbeatIntervalMs != nil || coordination.ElectionMinMs != nil || coordination.ElectionMaxMs != nil {
 		t.Fatalf("invalid quorum claim: %+v", coordination)
 	}
-	readonly := NewHandler(Config{ClusterName: "console-test", System: system, Observer: NewObserverActor(), AccessMode: AccessModeReadOnly})
+	readonly := NewHandler(Config{ClusterName: "console-test", System: system, Observer: NewObserverActor(), AccessMode: AccessModeReadOnly, AllowAnonymousRead: true})
 	w = httptest.NewRecorder()
 	readonly.ServeHTTP(w, httptest.NewRequest("PUT", path, strings.NewReader(`{"value":"denied"}`)))
 	if w.Code != http.StatusForbidden {

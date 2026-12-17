@@ -6,14 +6,14 @@ Official multi-cluster management console and Go Admin Gateway backend for the [
 
 ## Key Capabilities
 
-- **Multi-Cluster Fleet Management**: Register, switch, and monitor multiple independent Vivid logical clusters (`WithActorSystemClusterName`), supporting live HTTP/WebSocket Admin Gateways (`VITE_LIVE_CLUSTERS`) and a local sandbox fallback for UI development.
-- **60fps Fluid Curved-Conduit Topology**: HiDPI Canvas2D visualization of `DataCenter` regions, outward-bowing non-overlapping mesh conduits, gradient light-ribbons for explicitly observed traffic (simulation generates illustrative Gossip, Raft, Business, Migration and Fencing flows), arrival ripples, graceful `LEAVING → EXITING → REMOVED` draining, and `UNREACHABLE` failover flights.
+- **Multi-Cluster Fleet Management**: Register, switch, and monitor multiple independent Vivid logical clusters (`WithActorSystemClusterName`), supporting live HTTP/WebSocket Admin Gateways (`VITE_LIVE_CLUSTERS`); no simulation fallback is provided.
+- **60fps Fluid Curved-Conduit Topology**: HiDPI Canvas2D visualization of `DataCenter` regions, outward-bowing non-overlapping mesh conduits, gradient light-ribbons for explicitly observed traffic, arrival ripples, graceful `LEAVING → EXITING → REMOVED` draining, and `UNREACHABLE` failover flights.
 - **Nodes & DataCenters**: Strict separation of Gossip `ClusterMemberStatus` and local `ClusterReachability` (including Vivid's local observer `UNKNOWN` semantics), with `DrainVirtualActors` management.
 - **Virtual Actors**: Real-time `VirtualRef(kind, name)` ownership (`LookupOwnership`), monotonic `Generation`, `OnRestoreVirtualState` persisted snapshot size, and cross-DC migration tracking.
 - **Coordination (Raft) & Cluster Shared Store**: Local Raft observations, Term / Commit / Applied index, Voter / Learner `ChangeMembers` promotion, and interactive namespace `Cluster().Store` CRUD (`Create` / `CompareAndSwap` / `Delete`).
-- **Production-Hardened Go Backend (`github.com/kercylan98/vivid-console/gateway`)**:
+- **Go Admin Gateway Backend (`github.com/kercylan98/vivid-console/gateway`)**:
   - Open **Vivid Admin Gateway Protocol v1** ([PROTOCOL.md](./PROTOCOL.md)) over HTTP + WebSocket (`/api/v1/stream`).
-  - **O(1) Pre-Serialized Snapshot Cache** (`CachedSnapshot`) + `Cache-Control: public, max-age=1` when a populated cache is available; initial or uncached diagnostics can still query the local runtime.
+  - **O(1) Pre-Serialized Snapshot Cache** (`CachedSnapshot`) + `Cache-Control: private, no-store` when a populated cache is available; initial or uncached diagnostics can still query the local runtime.
   - **Per-IP Token Bucket Rate Limiter** (`IPRateLimiter`) & **WebSocket Connection Cap** (`WSConnectionGuard`, global + per-IP).
   - **RBAC + Server-Side Token Auth** (`GET /api/v1/auth/me`, `super_admin` / `operator` / `viewer`, cluster scopes, strict `readonly` enforcement).
 
@@ -102,14 +102,30 @@ Full specification in [PROTOCOL.md](./PROTOCOL.md):
 
 The backend targets Go 1.27 and the Vivid commit pinned in `go.mod`. Run `go test ./...`, `go vet ./...` and `pnpm typecheck` before upgrading Vivid. Tests exercise real TCP/WAL shared-store operations, conditional writes/deletes, read-only permissions and unknown write outcomes.
 
-The live Gateway reports an unverified quorum as `null`; a local Leader observation is not authorization for a new operation. Store records are tracked keys, not a complete database listing. Capacity limits belong to the configured Vivid cluster; the UI does not infer them from default constants.
+The reference node performs a bounded `admin.Check` majority read during active collection and includes `quorumCheck` (state, time, term, index, expiry). The UI treats expired or unknown checks as unverified; a successful check is never authorization for a later operation. Embedded Gateways without an explicit check still report `quorumHealthy: null`. Store records are tracked keys, not a complete database listing. Capacity limits belong to the configured Vivid cluster; the UI does not infer them from default constants.
 
-## Telemetry scope and demonstration traffic
+## Production access and truthful observations
 
-The reference node does **not** start demo Actor writes or seed shared-store records by default. `VIVID_DEMO_TRAFFIC_ENABLED=true` enables both; `VIVID_DEMO_TRAFFIC_INTERVAL` defaults to `900ms`. Active collection is independent: `VIVID_TELEMETRY_ENABLED` defaults to `true`, and `VIVID_TELEMETRY_INTERVAL` to `1600ms`. Both intervals accept `100ms..1m`. These switches also work with Docker Compose.
+Console only connects to real Admin Gateways. Without configured endpoints it starts with an empty connection; no generated nodes, users, state, metrics or traffic are inserted. Clearing a selected node keeps the inspector closed across snapshot updates. Removed node selections clear without selecting another member.
 
-`internalActorProcessedPerSec` is a delta of the runtime's complete Actor processing counter, including framework work and telemetry itself; it is not business TPS. Network envelope and byte counters include all Remoting traffic. `businessRequestsPerSec` counts only requests handled at the declared `businessScope` (the reference node instruments `demo.virtualTick`), including attempts whose state save fails. It is not a generic application counter or confirmed-commit rate. Queue samples cover endpoint pending envelopes; admission rejection is counted from actual rejection events.
+Public read-only mode requires `AccessModeReadOnly` plus `AllowAnonymousRead: true` in an embedded gateway. A private or admin gateway requires server-verified credentials. Admin mode without configured credentials fails closed; the reference node refuses to start. Roles and explicit `clusterScopes` are enforced for both HTTP and WebSocket before data is returned. An empty scope grants no cluster access. Read-only mode forbids writes even with an administrator token. `/health` exposes access-policy discovery without login; it grants no access to snapshots.
 
-The first observation and counter resets have no rate (`ratesKnown=false`). Node windows use two timestamps from that node; cluster points sum valid node rates over their respective windows and report coverage, not a globally synchronized window. Stale node rates are excluded by the UI. Uninstrumented business latency, CPU, resource limits and directed protocol traffic are unknown; the gateway never infers Raft/Gossip/business edges from ownership or random callers. Empty animation does not prove no network traffic.
+The browser stores connection bookmarks and theme preferences, never credentials or generated identities. A token is held in memory and sent only to its verified endpoint. Account provisioning and revocation belong to the server identity system; Console does not issue local tokens. For the reference node, use `VIVID_GATEWAY_ADMIN_TOKEN` or a server-side JSON token file through `VIVID_GATEWAY_TOKENS_FILE` (see [deployment guide](deploy/README.md)). The reusable Gateway accepts a `Tokens` principal map from the embedding application.
 
-Run `./scripts/check-collection.ps1 -OutputDirectory <outside-repo-path>` for a real local TCP/WAL check of idle/no collection, idle/collection and enabled demonstration modes. It records raw before/after counters, windows, business confirmations and errors. This bounded fixture validates classification; it is not a capacity benchmark or evidence of an external deployment. The browser's built-in simulation remains explicitly marked SIMULATION.
+## Observation scope and optional deployment workload
+
+Active telemetry defaults to `VIVID_TELEMETRY_ENABLED=true` at `VIVID_TELEMETRY_INTERVAL=1600ms`. A first sample or counter reset has no rate. Internal Actor counters include framework and collection activity. Business throughput is unknown unless the application instruments its declared scope; it is never inferred from internal messages.
+
+`deploy/workload` is a separate opt-in probe application, disabled by default. `VIVID_DEPLOYMENT_WORKLOAD_ENABLED=true` registers and drives three cluster-unique `VirtualRef("deployment-probe", name)` entities (`cluster`, `region-a`, `region-b`) with actual Raft-backed state saves before replying. `VIVID_DEPLOYMENT_WORKLOAD_INTERVAL` defaults to `900ms`. These are deployment probes, not orders, sessions, rooms or inferred customer traffic. No sample shared-store records are inserted. Generic integrations import `gateway`, without importing this workload.
+
+The reference node emits observed telemetry requests/replies and failed attempts, successful probe request/reply pairs, and native Remoting connection establishment/closure/failure observations as directed animation hints, retaining fractional rates below one message/second. Failure ribbons terminate early and never signal successful delivery. They do not describe routing hops or complete network traffic. Raft/Gossip/migration traffic stays unknown without explicit instrumentation. Ownership query failures are displayed as unverified rather than reusing a historical owner as current.
+
+A real bounded `admin.Check` majority read provides state, term, index and an expiry. Leader identity, Gossip reachability and Term 1 do not prove or disprove a majority. Expired, canceled and unavailable observations remain distinct. A successful read check is never authorization for a later operation.
+
+## Deployment lifecycle and fault rehearsal
+
+An optional host-side [rehearsal controller](deploy/rehearsal/README.md) performs real joins, graceful exits, restarts, pauses and crashes. Independent randomized schedules overlap naturally while preserving Raft majority constraints. It is independent of the public read-only Console and disabled unless explicitly installed and started by the operator. It includes allowlisted targets, a recovery journal and systemd stop/restart recovery.
+
+Run `pnpm run test:telemetry`, `pnpm run test:shards`, `pnpm run test:auth`, `pnpm run test:topology`, `pnpm build`, `go test ./...`, `go vet ./...`, and `python3 -m unittest discover -s deploy/rehearsal -v`. `scripts/check-collection.ps1` additionally records real TCP/WAL idle and probe-load comparisons. These checks validate their stated contracts, not general application capacity.
+
+Node state changes crossfade between observed snapshots; disappearance ghosts are noninteractive. Unobserved drain/fencing progress is null. Session failure windows are caller-specific and cannot be inferred as a global node countdown from reachability.

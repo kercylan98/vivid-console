@@ -37,3 +37,21 @@ func TestTelemetryUnknownFields(t *testing.T) {
 		t.Fatal("missing traffic attribution state")
 	}
 }
+
+// Missing runtime progress must not become a fabricated 0% countdown.
+func TestUnobservedNodeProgressIsNull(t *testing.T) {
+	encoded, err := json.Marshal(NodeDTO{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(encoded, &fields); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"drainProgress", "fenceProgress"} {
+		value, exists := fields[key]
+		if !exists || value != nil {
+			t.Fatalf("unobserved %s must be explicit null, got %v", key, value)
+		}
+	}
+}

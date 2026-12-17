@@ -14,20 +14,20 @@ const (
 type Permission string
 
 const (
-	PermClusterRead   Permission = "cluster:read"
-	PermNodeDrain     Permission = "node:drain"
-	PermActorRevoke   Permission = "actor:revoke"
-	PermCoordPromote  Permission = "coord:promote"
-	PermStoreRead     Permission = "store:read"
-	PermStoreWrite    Permission = "store:write"
-	PermUsersManage   Permission = "users:manage"
+	PermClusterRead  Permission = "cluster:read"
+	PermNodeDrain    Permission = "node:drain"
+	PermActorRevoke  Permission = "actor:revoke"
+	PermCoordPromote Permission = "coord:promote"
+	PermStoreRead    Permission = "store:read"
+	PermStoreWrite   Permission = "store:write"
+	PermUsersManage  Permission = "users:manage"
 )
 
 // Principal represents an authenticated Bearer token holder.
 type Principal struct {
-	Username      string
-	Role          Role
-	ClusterScopes []string // ["*"] or explicit ClusterName allowlist
+	Username      string   `json:"username"`
+	Role          Role     `json:"role"`
+	ClusterScopes []string `json:"clusterScopes"` // ["*"] or explicit ClusterName allowlist
 }
 
 var rolePermissions = map[Role][]Permission{
@@ -49,7 +49,7 @@ func (p Principal) Allows(perm Permission, clusterName string) bool {
 	if !slices.Contains(allowedPerms, perm) {
 		return false
 	}
-	if len(p.ClusterScopes) == 0 || slices.Contains(p.ClusterScopes, "*") {
+	if slices.Contains(p.ClusterScopes, "*") {
 		return true
 	}
 	return slices.Contains(p.ClusterScopes, clusterName)

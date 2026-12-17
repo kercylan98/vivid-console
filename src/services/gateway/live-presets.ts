@@ -10,7 +10,6 @@ export interface LiveClusterPresetConfig {
   accessMode?: ClusterAccessMode;
   endpointUrl: string;
   wsUrl?: string;
-  authToken?: string;
   pollIntervalMs?: number;
 }
 
@@ -60,11 +59,10 @@ export function getConfiguredLiveClusterIds(): string[] {
  * backing Vivid Admin Gateway HTTP /snapshot & WebSocket /stream endpoints.
  */
 export function createLivePresetClusters(): ManagedCluster[] {
-  const now = Date.now();
   return parseLivePresets().map((preset) => {
     const endpointUrl = preset.endpointUrl.trim().replace(/\/$/, '');
     const wsUrl = preset.wsUrl?.trim() || deriveWsUrlFromHttp(endpointUrl);
-    const accessMode: ClusterAccessMode = preset.accessMode === 'admin' ? 'admin' : 'readonly';
+    const accessMode: ClusterAccessMode = 'readonly';
 
     return {
       id: preset.id,
@@ -78,17 +76,16 @@ export function createLivePresetClusters(): ManagedCluster[] {
         status: 'connecting',
         endpointUrl,
         wsUrl,
-        authToken: preset.authToken?.trim() || undefined,
         tlsVerified: endpointUrl.startsWith('https://'),
         pollIntervalMs: preset.pollIntervalMs ?? 5000,
       },
       settings: {
-        gossipIntervalMs: 200,
-        probeTimeoutMs: 3000,
-        reachabilityTtlMs: 10000,
-        memberRetentionMs: 600000,
-        rebalanceIntervalMs: 20000,
-        failureTimeoutMs: 10000,
+        gossipIntervalMs: 0,
+        probeTimeoutMs: 0,
+        reachabilityTtlMs: 0,
+        memberRetentionMs: 0,
+        rebalanceIntervalMs: 0,
+        failureTimeoutMs: 0,
       },
       snapshotRevision: 0,
       nodes: [],
@@ -111,16 +108,7 @@ export function createLivePresetClusters(): ManagedCluster[] {
         replacement: null,
       },
       storeRecords: [],
-      events: [
-        {
-          id: `evt-init-${preset.id}-${now}`,
-          timestamp: now,
-          type: 'ClusterMembersChangedEvent',
-          severity: 'info',
-          summary: `正在接入实时集群 ${preset.displayName || preset.name}`,
-          detail: `Gateway=${endpointUrl} · WS=${wsUrl}`,
-        },
-      ],
+      events: [],
       metricsHistory: [],
     };
   });

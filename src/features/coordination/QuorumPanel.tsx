@@ -1,3 +1,4 @@
+import { quorumHealth } from '@/utils/telemetry';
 import { ArrowUpCircle, CheckCircle2, Database, XCircle } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -10,7 +11,6 @@ export function QuorumPanel() {
   const { coordination } = activeCluster;
 
   const voterCount = coordination.members.filter((m) => m.isVoter).length;
-  const onlineVoters = coordination.members.filter((m) => m.isVoter && m.online).length;
   const quorumRequired = Math.floor(voterCount / 2) + 1;
 
   return (
@@ -18,10 +18,10 @@ export function QuorumPanel() {
       title="控制组 · Raft 协调与多数派配置"
       subtitle="管理 Voter / Learner 角色与 WAL 日志复制进度（成员发现不自动授予投票权）"
       actions={
-        <Badge tone={coordination.quorumHealthy === null ? 'gold' : coordination.quorumHealthy ? 'up' : 'error'} dot mono>
-          {coordination.quorumHealthy === null ? '多数派可用性未验证' : coordination.quorumHealthy
-            ? `QUORUM OK (${onlineVoters}/${voterCount}, 需 ≥${quorumRequired})`
-            : `QUORUM LOST (${onlineVoters}/${voterCount})`}
+        <Badge tone={quorumHealth(activeCluster) === null ? 'gold' : quorumHealth(activeCluster) ? 'up' : 'error'} dot mono>
+          {quorumHealth(activeCluster) === null ? '多数派可用性未验证' : quorumHealth(activeCluster)
+            ? `多数派读取已验证（需 ≥${quorumRequired} 票）`
+            : '多数派读取失败'}
         </Badge>
       }
       bodyClassName="p-4 space-y-4 overflow-y-auto"
@@ -37,6 +37,9 @@ export function QuorumPanel() {
         />
       </div>
 
+      {coordination.quorumCheck && <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+        多数派读取检查：{new Date(coordination.quorumCheck.checkedAt).toLocaleTimeString()} · {coordination.quorumCheck.state} · Term {coordination.quorumCheck.term} · Index {coordination.quorumCheck.index}。仅代表本次读取，不提供后续操作授权。
+      </p>}
       {/* Coordination members list */}
       <div
         className="divide-y rounded-lg border"

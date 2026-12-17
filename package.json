@@ -10,7 +10,9 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test:shards": "node scripts/test-shards.mjs",
-    "test:telemetry": "node scripts/test-telemetry.mjs"
+    "test:telemetry": "node scripts/test-telemetry.mjs",
+    "test:auth": "node scripts/test-auth.mjs",
+    "test:topology": "node scripts/test-topology.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",

@@ -1,0 +1,18 @@
+[Unit]
+Description=Vivid deployment lifecycle and fault rehearsal
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+EnvironmentFile=-/srv/vivid-live/deploy/rehearsal.env
+ExecStart=/usr/bin/python3 /srv/vivid-live/deploy/rehearsal/controller.py --compose /srv/vivid-live/deploy/docker-compose.yml
+ExecStopPost=/usr/bin/python3 /srv/vivid-live/deploy/rehearsal/controller.py --compose /srv/vivid-live/deploy/docker-compose.yml --recover-only
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=180
+StateDirectory=vivid-rehearsal
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

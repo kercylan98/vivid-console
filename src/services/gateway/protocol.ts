@@ -1,6 +1,6 @@
 import type { ClusterNode } from '@/types/cluster';
 import type { ClusterStoreRecord, CoordinationState } from '@/types/coordination';
-import type { ClusterEventItem, MetricSample, PacketKind, TelemetryObservation } from '@/types/telemetry';
+import type { ClusterEventItem, FlowVisual, MetricSample, PacketKind, TelemetryObservation } from '@/types/telemetry';
 import type { VirtualActorFlight, VirtualActorRecord } from '@/types/virtual-actor';
 
 /**
@@ -10,6 +10,7 @@ import type { VirtualActorFlight, VirtualActorRecord } from '@/types/virtual-act
 export const VIVID_GATEWAY_PROTOCOL_VERSION = 'v1';
 
 export interface GatewayHealthResponse {
+  publicRead?: boolean;
   protocol: string;
   clusterName: string;
   accessMode: 'admin' | 'readonly';
@@ -39,7 +40,7 @@ export interface GatewaySnapshotResponse {
   metricsHistory: MetricSample[];
 }
 
-export interface EdgeFlowDelta {
+export interface EdgeFlowDelta extends FlowVisual {
   fromNodeId: string;
   toNodeId: string;
   kind: PacketKind;

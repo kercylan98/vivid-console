@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +19,7 @@ import (
 	"time"
 
 	"github.com/kercylan98/vivid"
+	"github.com/kercylan98/vivid-console/deploy/workload"
 	"github.com/kercylan98/vivid-console/gateway"
 	"github.com/kercylan98/vivid/pkg/bootstrap"
 	"github.com/kercylan98/vivid/pkg/clusteradmin"
@@ -38,8 +38,11 @@ func (*agentTelemetryReq) Decode(r *vivid.Reader, _ any) error {
 }
 
 type agentTelemetryReply struct {
+	TransportJSON               string
+	InstanceID                  string
 	BootID                      string
 	SampledAt                   int64
+	BusinessObserved            bool
 	BusinessRequestsTotal       uint64
 	AdmissionRejectedTotal      uint64
 	NodeName                    string
@@ -62,7 +65,7 @@ type agentTelemetryReply struct {
 
 func (*agentTelemetryReply) Encode(w *vivid.Writer, message any) error {
 	m := message.(*agentTelemetryReply)
-	return w.WriteString(m.BootID).WriteInteger(m.SampledAt).WriteInteger(m.BusinessRequestsTotal).WriteInteger(m.AdmissionRejectedTotal).
+	return w.WriteString(m.TransportJSON).WriteString(m.InstanceID).WriteBool(m.BusinessObserved).WriteString(m.BootID).WriteInteger(m.SampledAt).WriteInteger(m.BusinessRequestsTotal).WriteInteger(m.AdmissionRejectedTotal).
 		WriteString(m.NodeName).
 		WriteString(m.CoordKind).
 		WriteInteger(m.CoordNodeID).
@@ -84,6 +87,15 @@ func (*agentTelemetryReply) Encode(w *vivid.Writer, message any) error {
 
 func (*agentTelemetryReply) Decode(r *vivid.Reader, message any) error {
 	m := message.(*agentTelemetryReply)
+	if err := r.ReadString(&m.TransportJSON); err != nil {
+		return err
+	}
+	if err := r.ReadString(&m.InstanceID); err != nil {
+		return err
+	}
+	if err := r.ReadBool(&m.BusinessObserved); err != nil {
+		return err
+	}
 	if err := r.Read(&m.BootID, &m.SampledAt, &m.BusinessRequestsTotal, &m.AdmissionRejectedTotal); err != nil {
 		return err
 	}
@@ -160,83 +172,11 @@ func (*agentDrainReply) Decode(r *vivid.Reader, message any) error {
 	return r.ReadString(&m.Error)
 }
 
-type virtualTickMsg struct {
-	Delta uint64
-}
-
-func (*virtualTickMsg) Encode(w *vivid.Writer, message any) error {
-	return w.WriteInteger(message.(*virtualTickMsg).Delta).Err()
-}
-func (*virtualTickMsg) Decode(r *vivid.Reader, message any) error {
-	return r.ReadInteger(&message.(*virtualTickMsg).Delta)
-}
-
-type virtualTickReply struct {
-	Total      uint64
-	Generation uint64
-	HostNode   string
-}
-
-func (*virtualTickReply) Encode(w *vivid.Writer, message any) error {
-	m := message.(*virtualTickReply)
-	return w.WriteInteger(m.Total).WriteInteger(m.Generation).WriteString(m.HostNode).Err()
-}
-func (*virtualTickReply) Decode(r *vivid.Reader, message any) error {
-	m := message.(*virtualTickReply)
-	if err := r.ReadInteger(&m.Total); err != nil {
-		return err
-	}
-	if err := r.ReadInteger(&m.Generation); err != nil {
-		return err
-	}
-	return r.ReadString(&m.HostNode)
-}
-
-// --- Stateful Virtual Actor persisted to Vivid Raft WAL ---
-
-type statefulEntity struct {
-	collector *metrics.DefaultMetrics
-	nodeName  string
-	total     uint64
-	save      vivid.VirtualStateSaver
-}
-
-func (e *statefulEntity) OnRestoreVirtualState(data []byte, save vivid.VirtualStateSaver) error {
-	if len(data) >= 8 {
-		e.total = binary.LittleEndian.Uint64(data[:8])
-	}
-	e.save = save
-	return nil
-}
-
-func (e *statefulEntity) OnReceive(ctx vivid.ActorContext) {
-	msg, ok := ctx.Message().(*virtualTickMsg)
-	if !ok {
-		return
-	}
-	e.collector.Counter(demoRequestsCounter).Inc()
-	nextTotal := e.total + msg.Delta
-	if e.save != nil {
-		buf := make([]byte, 16)
-		binary.LittleEndian.PutUint64(buf[:8], nextTotal)
-		binary.LittleEndian.PutUint64(buf[8:], uint64(time.Now().Unix()))
-		if err := e.save(buf); err != nil {
-			ctx.Reply(err)
-			return
-		}
-	}
-	e.total = nextTotal
-	act, _ := ctx.VirtualActivation()
-	ctx.Reply(&virtualTickReply{
-		Total:      nextTotal,
-		Generation: act.Generation,
-		HostNode:   e.nodeName,
-	})
-}
-
 // --- Local @console-agent Actor reachable via Vivid location-transparent Ask ---
 
 type consoleAgentActor struct {
+	transport    map[string]transportObservation
+	instanceID   string
 	bootID       string
 	nodeName     string
 	coordNodeID  uint64
@@ -248,8 +188,29 @@ type consoleAgentActor struct {
 func (a *consoleAgentActor) OnReceive(ctx vivid.ActorContext) {
 	switch message := ctx.Message().(type) {
 	case *vivid.OnLaunch:
+		ctx.EventStream().Subscribe(ctx, ves.ClusterMembersChangedEvent{})
+		a.admin.Snapshot(time.Second).PipeTo(ctx.Ref().ToActorRefs())
 		ctx.EventStream().Subscribe(ctx, ves.RemotingEnvelopSendFailedEvent{})
+		ctx.EventStream().Subscribe(ctx, ves.RemotingInboundConnectionEstablishedEvent{})
+		ctx.EventStream().Subscribe(ctx, ves.RemotingOutboundConnectionEstablishedEvent{})
+		ctx.EventStream().Subscribe(ctx, ves.RemotingConnectionFailedEvent{})
+		ctx.EventStream().Subscribe(ctx, ves.RemotingConnectionClosedEvent{})
+	case *vivid.PipeResult:
+		if snapshot, ok := message.Message.(vivid.ClusterSnapshot); ok && message.Error == nil {
+			a.instanceID = snapshot.LocalID()
+		}
+	case ves.ClusterMembersChangedEvent:
+		a.instanceID = message.Snapshot.LocalID()
+	case ves.RemotingInboundConnectionEstablishedEvent:
+		a.recordTransport("RemotingInboundConnectionEstablishedEvent", message.PeerAddress, nil)
+	case ves.RemotingOutboundConnectionEstablishedEvent:
+		a.recordTransport("RemotingOutboundConnectionEstablishedEvent", message.Address, nil)
+	case ves.RemotingConnectionFailedEvent:
+		a.recordTransport("RemotingConnectionFailedEvent", message.Address, message.Error)
+	case ves.RemotingConnectionClosedEvent:
+		a.recordTransport("RemotingConnectionClosedEvent", message.Address, message.Error)
 	case ves.RemotingEnvelopSendFailedEvent:
+		a.recordTransport("RemotingEnvelopSendFailedEvent", message.TargetAddress, message.Error)
 		if errors.Is(message.Error, vivid.ErrorRemotingPendingEnvelopsFull) || errors.Is(message.Error, vivid.ErrorRemotingTotalPendingEnvelopsFull) {
 			a.collector.Counter(admissionRejectedCounter).Inc()
 		}
@@ -270,6 +231,8 @@ func (a *consoleAgentActor) OnReceive(ctx vivid.ActorContext) {
 			}
 		}
 
+		reply.TransportJSON = a.transportJSON()
+		reply.InstanceID = a.instanceID
 		reply.BootID, reply.NodeName, reply.CoordKind = a.bootID, a.nodeName, coordKind
 		reply.CoordNodeID, reply.HostsVirtual = a.coordNodeID, a.hostsVirtual
 		reply.MemoryUsedMB = mem.Alloc / (1024 * 1024)
@@ -319,23 +282,29 @@ type peerSample struct {
 }
 
 type liveAggregator struct {
-	collection      collectionOptions
-	storeRecords    []gateway.StoreRecordDTO
-	actorLastActive map[string]int64
-	mu              sync.RWMutex
-	clusterName     string
-	agentPath       string
-	seeds           map[string]bool
-	coordMembers    map[uint64]string
-	trackedActors   []trackedActorSpec
-	actorMessages   map[string]int64
-	actorOwners     map[string]string
-	actorGens       map[string]uint64
-	actorVisited    map[string][]string
-	trackedKeys     []trackedStoreKey
-	peers           map[string]*peerSample
-	metricsHist     []gateway.MetricSampleDTO
-	cachedJSON      []byte
+	flowObservation  string
+	businessReplies  map[string]uint64
+	ownershipChecked map[string]bool
+	flowSampledAt    time.Time
+	collection       collectionOptions
+	storeRecords     []gateway.StoreRecordDTO
+	actorLastActive  map[string]int64
+	mu               sync.RWMutex
+	clusterName      string
+	agentPath        string
+	seeds            map[string]bool
+	coordMembers     map[uint64]string
+	trackedActors    []trackedActorSpec
+	actorMessages    map[string]int64
+	actorOwners      map[string]string
+	actorGens        map[string]uint64
+	actorReplyOwners map[string]string
+	actorReplyGens   map[string]uint64
+	actorVisited     map[string][]string
+	trackedKeys      []trackedStoreKey
+	peers            map[string]*peerSample
+	metricsHist      []gateway.MetricSampleDTO
+	cachedJSON       []byte
 }
 
 func (ag *liveAggregator) cachedSnapshotJSON() ([]byte, bool) {
@@ -353,19 +322,24 @@ func newLiveAggregator(clusterName, agentPath string, seeds []string, coordMembe
 		seedMap[s] = true
 	}
 	return &liveAggregator{
-		clusterName:     clusterName,
-		actorLastActive: make(map[string]int64),
-		agentPath:       agentPath,
-		seeds:           seedMap,
-		coordMembers:    coordMembers,
-		trackedActors:   actors,
-		actorMessages:   make(map[string]int64),
-		actorOwners:     make(map[string]string),
-		actorGens:       make(map[string]uint64),
-		actorVisited:    make(map[string][]string),
-		trackedKeys:     keys,
-		peers:           make(map[string]*peerSample),
-		metricsHist:     make([]gateway.MetricSampleDTO, 0, 30),
+		businessReplies:  make(map[string]uint64),
+		ownershipChecked: make(map[string]bool),
+		flowSampledAt:    time.Now(),
+		clusterName:      clusterName,
+		actorLastActive:  make(map[string]int64),
+		agentPath:        agentPath,
+		seeds:            seedMap,
+		coordMembers:     coordMembers,
+		trackedActors:    actors,
+		actorMessages:    make(map[string]int64),
+		actorOwners:      make(map[string]string),
+		actorGens:        make(map[string]uint64),
+		actorReplyOwners: make(map[string]string),
+		actorReplyGens:   make(map[string]uint64),
+		actorVisited:     make(map[string][]string),
+		trackedKeys:      keys,
+		peers:            make(map[string]*peerSample),
+		metricsHist:      make([]gateway.MetricSampleDTO, 0, 30),
 	}
 }
 
@@ -403,34 +377,75 @@ func (ag *liveAggregator) pollAllPeers(system vivid.ActorSystem, admin *clustera
 
 	addrToNode := make(map[string]gateway.NodeDTO, len(baseNodes))
 	for _, n := range baseNodes {
-		addrToNode[n.Address] = n
+		addrToNode[n.ID] = n
 	}
 
+	type peerResult struct {
+		node  gateway.NodeDTO
+		reply *agentTelemetryReply
+		rtt   int
+		err   error
+	}
+	results := make(chan peerResult, len(baseNodes))
 	for _, n := range baseNodes {
 		if n.Status == "REMOVED" {
 			continue
 		}
 		expectedNodes++
-		ref, err := system.CreateRef(n.Address, ag.agentPath)
-		if err != nil {
+		go func(n gateway.NodeDTO) {
+			result := peerResult{node: n}
+			defer func() { results <- result }()
+			ref, err := system.CreateRef(n.Address, ag.agentPath)
+			if err != nil {
+				return
+			}
+			start := time.Now()
+			res, err := system.Ask(ref, &agentTelemetryReq{}, 1200*time.Millisecond).Result()
+			result.err = err
+			if err != nil {
+				return
+			}
+			result.reply, _ = res.(*agentTelemetryReply)
+			if result.reply != nil && result.reply.InstanceID != n.ID {
+				result.reply = nil
+			}
+			result.rtt = max(1, int(time.Since(start).Milliseconds()))
+		}(n)
+	}
+	flows := []gateway.EdgeFlowDelta{}
+	localID, _, _, _ := observer.LatestState()
+	ag.mu.Lock()
+	flowStart := ag.flowSampledAt
+	ag.flowSampledAt = time.Now()
+	replies := ag.businessReplies
+	ag.businessReplies = make(map[string]uint64)
+	ag.mu.Unlock()
+	seconds := max(0.001, time.Since(flowStart).Seconds())
+	for range expectedNodes {
+		result := <-results
+		if result.reply == nil {
+			if result.err != nil && result.node.ID != localID {
+				flows = append(flows, gateway.EdgeFlowDelta{FromNodeID: localID, ToNodeID: result.node.ID, Kind: "telemetry", Rate: 1 / seconds, Label: "采集请求失败", Outcome: "failed", Count: 1, OneShot: true})
+			}
 			continue
 		}
-		start := time.Now()
-		res, err := system.Ask(ref, &agentTelemetryReq{}, 1200*time.Millisecond).Result()
-		if err != nil {
-			continue
+		n, reply, rtt := result.node, result.reply, result.rtt
+		if n.ID != localID {
+			// 真实 Ask 的请求与应答；不据此推断 Gossip / Raft 报文。
+			flows = append(flows,
+				gateway.EdgeFlowDelta{FromNodeID: localID, ToNodeID: n.ID, Kind: "telemetry", Rate: 1 / seconds, Label: "采集请求", Outcome: "ok"},
+				gateway.EdgeFlowDelta{FromNodeID: n.ID, ToNodeID: localID, Kind: "telemetry", Rate: 1 / seconds, Label: "采集应答", Outcome: "ok"})
 		}
-		rtt := max(1, int(time.Since(start).Milliseconds()))
-		reply, ok := res.(*agentTelemetryReply)
-		if !ok {
-			continue
-		}
-
 		ag.mu.Lock()
-		prev := ag.peers[n.Address]
+		prev := ag.peers[n.ID]
 		var prior *agentTelemetryReply
 		if prev != nil {
 			prior = prev.reply
+		}
+		observedFlows, transportEvents := transportDeltas(n, reply, prior, baseNodes, seconds)
+		flows = append(flows, observedFlows...)
+		for _, event := range transportEvents {
+			observer.PublishFrame(gateway.StreamFrame{Type: "event", Event: &event})
 		}
 		rates := ratesBetween(prior, reply)
 		msgRate, sentRate, recvRate, bytesRate := rates.internal, rates.sent, rates.received, rates.bytes
@@ -449,7 +464,7 @@ func (ag *liveAggregator) pollAllPeers(system vivid.ActorSystem, admin *clustera
 			}
 		}
 
-		ag.peers[n.Address] = &peerSample{
+		ag.peers[n.ID] = &peerSample{
 			reply:     reply,
 			rttMs:     rtt,
 			msgRate:   msgRate,
@@ -469,15 +484,55 @@ func (ag *liveAggregator) pollAllPeers(system vivid.ActorSystem, admin *clustera
 
 	}
 
-	// Query real Virtual Actor ownership via Raft majority LookupOwnership
+	// 成员保留期结束后同时回收按实例缓存，避免长期节点扰动导致缓存增长。
+	ag.mu.Lock()
+	for id := range ag.peers {
+		if _, exists := addrToNode[id]; !exists {
+			delete(ag.peers, id)
+		}
+	}
+	ag.mu.Unlock()
+
+	// Launch bounded ownership reads together so idle actors cannot stall telemetry serially.
+	type ownershipResult struct {
+		spec trackedActorSpec
+		own  vivid.VirtualActorOwnership
+		err  error
+	}
+	ownerships := make(chan ownershipResult, len(ag.trackedActors))
 	for _, spec := range ag.trackedActors {
-		own, err := admin.LookupOwnership(spec.Kind, spec.Name, 1200*time.Millisecond).Result()
-		if err != nil || !own.Exists {
+		go func(spec trackedActorSpec) {
+			own, err := admin.LookupOwnership(spec.Kind, spec.Name, 1200*time.Millisecond).Result()
+			ownerships <- ownershipResult{spec, own, err}
+		}(spec)
+	}
+	for range ag.trackedActors {
+		result := <-ownerships
+		spec, own, err := result.spec, result.own, result.err
+		ag.mu.Lock()
+		ag.ownershipChecked[spec.Kind+"/"+spec.Name] = err == nil
+		ag.mu.Unlock()
+		if err != nil {
+			continue
+		}
+		if !own.Exists {
+			ag.mu.Lock()
+			delete(ag.actorOwners, spec.Kind+"/"+spec.Name)
+			ag.mu.Unlock()
 			continue
 		}
 		key := spec.Kind + "/" + spec.Name
-		ownerNode, exists := addrToNode[own.OwnerAddress]
-		if !exists {
+		// OwnerInstanceID identifies a virtual hosting session, not a membership UUID.
+		// Bind the committed generation to the member identified by a real workload reply.
+		ag.mu.Lock()
+		ownerNode, exists := addrToNode[ag.actorReplyOwners[key]]
+		verified := exists && ownerNode.Status != "REMOVED" && ownerNode.Address == own.OwnerAddress && ag.actorReplyGens[key] == own.Generation
+		if !verified {
+			ag.ownershipChecked[key] = false
+			delete(ag.actorOwners, key)
+		}
+		ag.mu.Unlock()
+		if !verified {
 			continue
 		}
 		ag.mu.Lock()
@@ -515,7 +570,7 @@ func (ag *liveAggregator) pollAllPeers(system vivid.ActorSystem, admin *clustera
 
 	sample := gateway.MetricSampleDTO{
 		Timestamp: time.Now().UnixMilli(),
-		Source:    "node_counters", WindowStart: windowStart, WindowEnd: windowEnd, SampledNodes: sampledNodes, ExpectedNodes: expectedNodes, RateSampledNodes: rateNodes, BusinessScope: demoBusinessScope,
+		Source:    "node_counters", WindowStart: windowStart, WindowEnd: windowEnd, SampledNodes: sampledNodes, ExpectedNodes: expectedNodes, RateSampledNodes: rateNodes, BusinessScope: ag.businessScope(),
 		InternalActorProcessedPerSec: totalMsgRate,
 		RemotingEnvelopsPerSec:       totalEnvRate,
 		RemotingBytesPerSec:          totalBytesRate,
@@ -525,7 +580,9 @@ func (ag *liveAggregator) pollAllPeers(system vivid.ActorSystem, admin *clustera
 	}
 
 	if rateNodes > 0 {
-		sample.BusinessRequestsPerSec = &totalBusiness
+		if ag.collection.Workload {
+			sample.BusinessRequestsPerSec = &totalBusiness
+		}
 		sample.AdmissionRejectedPerSec = &totalRejected
 	}
 	ag.mu.Lock()
@@ -537,13 +594,34 @@ func (ag *liveAggregator) pollAllPeers(system vivid.ActorSystem, admin *clustera
 
 	observer.PublishFrame(gateway.StreamFrame{Type: "metrics", Sample: &sample})
 
-	// 无按边、按协议的计数依据时发布未知，不能从成员和归属推导通信。
-	observer.PublishFrame(gateway.StreamFrame{Type: "edge_flow", Observation: "unknown", Flows: []gateway.EdgeFlowDelta{}})
+	for _, n := range baseNodes {
+		if count := replies[n.ID]; count > 0 && n.ID != localID {
+			flows = append(flows,
+				gateway.EdgeFlowDelta{FromNodeID: localID, ToNodeID: n.ID, Kind: "business", Rate: float64(count) / seconds, Label: "逻辑 Ask 请求", Outcome: "ok"},
+				gateway.EdgeFlowDelta{FromNodeID: n.ID, ToNodeID: localID, Kind: "business", Rate: float64(count) / seconds, Label: "探测应答", Outcome: "ok"})
+		}
+	}
+	observation := "no_observed_traffic"
+	if sampledNodes == 0 {
+		observation = "unknown"
+	}
+	if len(flows) > 0 {
+		observation = "observed"
+	}
+	ag.mu.Lock()
+	ag.flowObservation = observation
+	ag.mu.Unlock()
+	observer.PublishFrame(gateway.StreamFrame{Type: "edge_flow", Observation: observation, WindowMs: int(seconds * 1000), Flows: flows})
 	ag.collectStoreRecords(system)
 
 	// Push fresh enriched nodes, coordination, virtual actors & shared-store records over WS
 	// and refresh the O(1) pre-serialized HTTP snapshot cache so public reads never touch Raft.
 	coord := gateway.ReadCoordination(admin)
+	checkContext, cancelCheck := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+	check, _ := admin.Check(checkContext)
+	cancelCheck()
+	applyQuorumCheck(&coord, check, max(15000, 3*ag.collection.TelemetryInterval.Milliseconds()))
+	_, _, _, baseEvents = observer.LatestState()
 	enriched := ag.enrich(gateway.SnapshotResponse{
 		Protocol:         gateway.ProtocolVersion,
 		ClusterName:      ag.clusterName,
@@ -564,7 +642,7 @@ func (ag *liveAggregator) pollAllPeers(system vivid.ActorSystem, admin *clustera
 		VirtualActors: enriched.VirtualActors,
 		Coordination:  &enriched.Coordination,
 		StoreRecords:  enriched.StoreRecords,
-		Telemetry:     ag.collection.observation(),
+		Telemetry:     enriched.Telemetry,
 	})
 }
 
@@ -581,7 +659,7 @@ func (ag *liveAggregator) enrich(base gateway.SnapshotResponse, system vivid.Act
 	enrichedNodes := make([]gateway.NodeDTO, 0, len(base.Nodes))
 	for _, n := range base.Nodes {
 		n.IsSeed = ag.seeds[n.Address]
-		if p := ag.peers[n.Address]; p != nil && p.reply != nil {
+		if p := ag.peers[n.ID]; p != nil && p.reply != nil {
 			n.Name = p.reply.NodeName
 			n.CoordinationKind = p.reply.CoordKind
 			if p.reply.CoordNodeID > 0 {
@@ -601,7 +679,7 @@ func (ag *liveAggregator) enrich(base gateway.SnapshotResponse, system vivid.Act
 				TLSEnabled:          false,
 			}
 			n.Runtime = gateway.NodeRuntimeDTO{
-				SampledAt: p.reply.SampledAt / int64(time.Millisecond), WindowMs: p.rates.windowMs, RatesKnown: p.rates.known, BusinessScope: demoBusinessScope,
+				SampledAt: p.reply.SampledAt / int64(time.Millisecond), WindowMs: p.rates.windowMs, RatesKnown: p.rates.known, BusinessScope: ag.businessScope(),
 				AliveActors:                  int(p.reply.AliveActors),
 				InternalActorProcessedPerSec: p.msgRate,
 				MailboxPausedCount:           int(p.reply.MailboxPaused),
@@ -610,7 +688,9 @@ func (ag *liveAggregator) enrich(base gateway.SnapshotResponse, system vivid.Act
 			}
 			if p.rates.known {
 				business, rejected := p.rates.business, p.rates.rejected
-				n.Runtime.BusinessRequestsPerSec = &business
+				if p.reply.BusinessObserved {
+					n.Runtime.BusinessRequestsPerSec = &business
+				}
 				n.Runtime.AdmissionRejectedPerSec = &rejected
 			}
 		}
@@ -637,6 +717,11 @@ func (ag *liveAggregator) enrich(base gateway.SnapshotResponse, system vivid.Act
 		ownerID := ag.actorOwners[key]
 		gen := ag.actorGens[key]
 		status := "PASSIVATED"
+		ownershipKnown := ag.ownershipChecked[key]
+		if !ownershipKnown {
+			status = "UNKNOWN"
+			ownerID = ""
+		}
 		var ownerPtr *string
 		if ownerID != "" {
 			status = "ACTIVE"
@@ -649,7 +734,7 @@ func (ag *liveAggregator) enrich(base gateway.SnapshotResponse, system vivid.Act
 		summary := "仅观测归属；业务状态未采集"
 		if stateObserved {
 			snapshotBytes = 16
-			summary = fmt.Sprintf("演示请求已确认累计值 %d，非通用消息计数", ag.actorMessages[key])
+			summary = fmt.Sprintf("部署探测已确认累计值 %d（deployment.probe）", ag.actorMessages[key])
 		}
 		vas = append(vas, gateway.VirtualActorDTO{
 			StateObserved:       stateObserved,
@@ -671,6 +756,10 @@ func (ag *liveAggregator) enrich(base gateway.SnapshotResponse, system vivid.Act
 
 	base.StoreRecords = append([]gateway.StoreRecordDTO{}, ag.storeRecords...)
 	base.Telemetry = ag.collection.observation()
+	base.Telemetry.TrafficObservation = ag.flowObservation
+	if base.Telemetry.TrafficObservation == "" {
+		base.Telemetry.TrafficObservation = "unknown"
+	}
 
 	histCopy := make([]gateway.MetricSampleDTO, len(ag.metricsHist))
 	copy(histCopy, ag.metricsHist)
@@ -698,6 +787,9 @@ func main() {
 	coordMembers := parseCoordMembers(os.Getenv("VIVID_COORD_MEMBERS"))
 
 	collector := metrics.NewDefaultMetrics()
+	if collection.Workload {
+		collector.Counter(workload.RequestsCounter).Add(0)
+	}
 
 	clusterOpts := []vivid.ActorSystemClusterOption{
 		vivid.WithActorSystemClusterName(clusterName),
@@ -708,19 +800,7 @@ func main() {
 		clusterOpts = append(clusterOpts, vivid.WithActorSystemClusterSeeds(seeds...))
 	}
 	if len(coordMembers) > 0 {
-		preferredDCs := map[string]string{
-			"counter": "dc-east",
-			"order":   "dc-east",
-			"room":    "dc-west",
-			"session": "dc-west",
-		}
-		if strings.Contains(clusterName, "edge") {
-			preferredDCs = map[string]string{
-				"counter": "dc-ap",
-				"session": "dc-ap",
-				"room":    "dc-eu",
-			}
-		}
+		preferredDCs := map[string]string{}
 		clusterOpts = append(clusterOpts, vivid.WithActorSystemClusterCoordinationMembers(coordMembers))
 		clusterOpts = append(clusterOpts, vivid.WithActorSystemClusterVirtualActors(vivid.VirtualActorRoutingOptions{
 			PreferredDataCenters: preferredDCs,
@@ -762,8 +842,8 @@ func main() {
 		reg.RegisterMessage("agent.telemetry.reply", new(agentTelemetryReply))
 		reg.RegisterMessage("agent.drain.req", new(agentDrainReq))
 		reg.RegisterMessage("agent.drain.reply", new(agentDrainReply))
-		reg.RegisterMessage("virtual.tick.req", new(virtualTickMsg))
-		reg.RegisterMessage("virtual.tick.reply", new(virtualTickReply))
+		reg.RegisterMessage("deployment.probe.req", new(workload.Request))
+		reg.RegisterMessage("deployment.probe.reply", new(workload.Reply))
 	}))
 
 	sysOpts := []vivid.ActorSystemOption{
@@ -774,11 +854,11 @@ func main() {
 		vivid.WithActorSystemClusterOptions(clusterOpts...),
 	}
 
-	if hostVirtual {
-		for _, kind := range []string{"counter", "order", "room", "session"} {
+	if hostVirtual && collection.Workload {
+		for _, kind := range []string{"deployment-probe"} {
 			sysOpts = append(sysOpts, vivid.WithActorSystemVirtualActorProvider(kind,
 				vivid.VirtualActorProviderFN(func(_, _ string) vivid.Actor {
-					return &statefulEntity{nodeName: nodeName, collector: collector}
+					return &workload.Actor{NodeName: nodeName, Collector: collector}
 				}),
 			))
 		}
@@ -811,19 +891,13 @@ func main() {
 	agentPath := agentRef.GetPath()
 	log.Printf("[%s] console-agent registered at %s", clusterName, agentPath)
 
-	// Define real Virtual Actors & initial shared-store keys for this cluster
-	trackedActors := defaultActorsForCluster(clusterName)
-	trackedKeys := []trackedStoreKey{
-		{Namespace: "cluster", Key: "topology/manifest"},
-		{Namespace: "rooms", Key: "lobby-01/state"},
-		{Namespace: "config", Key: "rebalance/policy"},
+	// Track only the explicitly enabled deployment application identities.
+	trackedActors := deploymentProbeActors(clusterName)
+	var trackedKeys []trackedStoreKey
+	if !collection.Workload {
+		trackedActors = nil
 	}
 
-	// Background real Vivid Ask traffic against Virtual Actors (runs on gateway / bootstrap node)
-	if !collection.Demo {
-		trackedActors = nil
-		trackedKeys = nil
-	}
 	ag := newLiveAggregator(clusterName, agentPath, seeds, coordMembers, trackedActors, trackedKeys)
 	ag.collection = collection
 
@@ -834,19 +908,21 @@ func main() {
 			log.Fatalf("spawn observer failed: %v", err)
 		}
 
-		// 演示业务和主动观测分别启用；演示写入默认关闭。
-		if collection.Demo {
-			go seedSharedStoreRecords(runContext, system, clusterName, dc)
-		}
+		// Optional application traffic lives in deploy/workload; all observations remain real.
 		idx := 0
-		go runCollectionLoop(runContext, collection.Demo, collection.DemoInterval, func() {
+		go runCollectionLoop(runContext, collection.Workload, collection.WorkloadInterval, func() {
 			spec := trackedActors[idx%len(trackedActors)]
 			idx++
 			ref := system.Cluster().VirtualRef(spec.Kind, spec.Name)
-			if result, err := system.Ask(ref, &virtualTickMsg{Delta: 1}, 2*time.Second).Result(); err == nil {
-				if reply, ok := result.(*virtualTickReply); ok {
+			if result, err := system.Ask(ref, &workload.Request{Delta: 1}, 2*time.Second).Result(); err == nil {
+				if reply, ok := result.(*workload.Reply); ok {
 					ag.mu.Lock()
 					key := spec.Kind + "/" + spec.Name
+					if reply.HostInstance != "" {
+						ag.businessReplies[reply.HostInstance]++
+						ag.actorReplyOwners[key] = reply.HostInstance
+						ag.actorReplyGens[key] = reply.Generation
+					}
 					ag.actorMessages[key] = int64(reply.Total)
 					ag.actorLastActive[key] = time.Now().UnixMilli()
 					ag.mu.Unlock()
@@ -854,19 +930,29 @@ func main() {
 			}
 		})
 		go runCollectionLoop(runContext, collection.Telemetry, collection.TelemetryInterval, func() { ag.pollAllPeers(system, admin, observer) })
-		log.Printf("[%s] telemetry=%t interval=%s demo_traffic=%t demo_interval=%s", clusterName, collection.Telemetry, collection.TelemetryInterval, collection.Demo, collection.DemoInterval)
+		log.Printf("[%s] telemetry=%t interval=%s deployment_workload=%t workload_interval=%s", clusterName, collection.Telemetry, collection.TelemetryInterval, collection.Workload, collection.WorkloadInterval)
 
 		mode := gateway.AccessModeReadOnly
 		if strings.EqualFold(os.Getenv("VIVID_GATEWAY_MODE"), "admin") {
 			mode = gateway.AccessModeAdmin
 		}
-		tokens := map[string]gateway.Principal{}
+		tokens, err := readGatewayTokens(os.Getenv("VIVID_GATEWAY_TOKENS_FILE"))
+		if err != nil {
+			log.Fatalf("gateway credentials: %v", err)
+		}
+		if raw := os.Getenv("VIVID_GATEWAY_MODE"); raw != "" && raw != "admin" && raw != "readonly" {
+			log.Fatal("VIVID_GATEWAY_MODE must be readonly or admin")
+		}
 		if adminTok := os.Getenv("VIVID_GATEWAY_ADMIN_TOKEN"); adminTok != "" {
 			tokens[adminTok] = gateway.Principal{
-				Username:      "kercylan",
+				Username:      "admin-token",
 				Role:          gateway.RoleSuperAdmin,
-				ClusterScopes: []string{"*"},
+				ClusterScopes: []string{clusterName},
 			}
+		}
+
+		if mode == gateway.AccessModeAdmin && len(tokens) == 0 {
+			log.Fatal("admin gateway requires configured credentials")
 		}
 
 		wsGuard := gateway.NewWSConnectionGuard(64, 4)
@@ -878,7 +964,7 @@ func main() {
 			Observer:           observer,
 			AccessMode:         mode,
 			Tokens:             tokens,
-			AllowAnonymousRead: true,
+			AllowAnonymousRead: mode == gateway.AccessModeReadOnly,
 			AllowOrigin:        "*",
 			RateLimiter:        gateway.NewIPRateLimiter(12, 24, 2048),
 			CachedSnapshot:     ag.cachedSnapshotJSON,
@@ -932,37 +1018,11 @@ func main() {
 	_ = admin.DrainVirtualActors(6 * time.Second)
 }
 
-func defaultActorsForCluster(clusterName string) []trackedActorSpec {
-	if strings.Contains(clusterName, "edge") {
-		return []trackedActorSpec{
-			{Kind: "counter", Name: "edge-sync", PreferredDC: "dc-ap", Desc: "跨区域一致性计数"},
-			{Kind: "session", Name: "ap-gateway", PreferredDC: "dc-ap", Desc: "亚太边缘会话路由"},
-			{Kind: "room", Name: "eu-relay", PreferredDC: "dc-eu", Desc: "欧洲节点中继状态机"},
-		}
-	}
+func deploymentProbeActors(clusterName string) []trackedActorSpec {
 	return []trackedActorSpec{
-		{Kind: "counter", Name: "global-01", PreferredDC: "dc-east", Desc: "Raft 快照保护全局计数器"},
-		{Kind: "order", Name: "shard-01", PreferredDC: "dc-east", Desc: "幂等订单状态机"},
-		{Kind: "room", Name: "lobby-01", PreferredDC: "dc-west", Desc: "实时房间路由实体"},
-		{Kind: "session", Name: "gateway-01", PreferredDC: "dc-west", Desc: "位置透明会话聚合器"},
-	}
-}
-
-func seedSharedStoreRecords(ctx context.Context, system vivid.ActorSystem, clusterName, dc string) {
-	select {
-	case <-ctx.Done():
-		return
-	case <-time.After(5 * time.Second):
-	}
-	seeds := []struct{ ns, key, val string }{
-		{"cluster", "topology/manifest", fmt.Sprintf(`{"cluster":"%s","bootstrapDc":"%s","engine":"vivid-dev"}`, clusterName, dc)},
-		{"rooms", "lobby-01/state", `{"status":"active","protocol":"vivid-remoting"}`},
-		{"config", "rebalance/policy", `{"interval":"20s","quorum":"raft"}`},
-	}
-	for _, item := range seeds {
-		ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
-		_, _ = system.Cluster().Store(item.ns).Create(ctx, item.key, []byte(item.val))
-		cancel()
+		{Kind: "deployment-probe", Name: "cluster", Desc: "集群唯一部署探测 Actor"},
+		{Kind: "deployment-probe", Name: "region-a", Desc: "部署探测 Actor A"},
+		{Kind: "deployment-probe", Name: "region-b", Desc: "部署探测 Actor B"},
 	}
 }
 

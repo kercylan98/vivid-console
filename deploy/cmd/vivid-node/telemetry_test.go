@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/kercylan98/vivid"
+	"github.com/kercylan98/vivid-console/deploy/workload"
 	"github.com/kercylan98/vivid-console/gateway"
 	"github.com/kercylan98/vivid/pkg/bootstrap"
 	"github.com/kercylan98/vivid/pkg/clusteradmin"
@@ -21,7 +22,7 @@ import (
 
 func TestCollectionOptionsAndWindow(t *testing.T) {
 	options, err := readCollectionOptions(func(string) string { return "" })
-	if err != nil || !options.Telemetry || options.Demo {
+	if err != nil || !options.Telemetry || options.Workload {
 		t.Fatalf("unexpected defaults: %+v %v", options, err)
 	}
 	for _, value := range []string{"bad", "0s", "99ms", "2m"} {
@@ -36,7 +37,7 @@ func TestCollectionOptionsAndWindow(t *testing.T) {
 		}
 	}
 	if _, err = readCollectionOptions(func(name string) string {
-		if name == "VIVID_DEMO_TRAFFIC_ENABLED" {
+		if name == "VIVID_DEPLOYMENT_WORKLOAD_ENABLED" {
 			return "perhaps"
 		}
 		return ""
@@ -81,11 +82,11 @@ type collectionModeResult struct {
 	Mode                string                    `json:"mode"`
 	Seconds             float64                   `json:"seconds"`
 	TelemetryIntervalMs int64                     `json:"telemetry_interval_ms"`
-	DemoIntervalMs      int64                     `json:"demo_interval_ms"`
+	WorkloadIntervalMs  int64                     `json:"probe_interval_ms"`
 	Polls               int64                     `json:"polls"`
-	DemoConfirmed       int64                     `json:"demo_confirmed"`
-	DemoUnknown         int64                     `json:"demo_unknown"`
-	DemoErrors          []string                  `json:"demo_errors"`
+	ProbeConfirmed      int64                     `json:"probe_confirmed"`
+	ProbeUnknown        int64                     `json:"probe_unknown"`
+	ProbeErrors         []string                  `json:"probe_errors"`
 	NodesBefore         []*agentTelemetryReply    `json:"nodes_before"`
 	NodesAfter          []*agentTelemetryReply    `json:"nodes_after"`
 	Samples             []gateway.MetricSampleDTO `json:"samples"`
@@ -99,9 +100,9 @@ func TestCollectionModes(t *testing.T) {
 	}
 	var results []collectionModeResult
 	for _, mode := range []struct {
-		name            string
-		telemetry, demo bool
-	}{{"idle-no-collection", false, false}, {"idle-collection", true, false}, {"demo-collection", true, true}} {
+		name             string
+		telemetry, probe bool
+	}{{"idle-no-collection", false, false}, {"idle-collection", true, false}, {"probe-collection", true, true}} {
 		t.Run(mode.name, func(t *testing.T) {
 			addresses := []string{collectionTestAddress(t), collectionTestAddress(t)}
 			collectors := []*metrics.DefaultMetrics{metrics.NewDefaultMetrics(), metrics.NewDefaultMetrics()}
@@ -110,8 +111,8 @@ func TestCollectionModes(t *testing.T) {
 			register := vivid.WithActorSystemMessageRegister(vivid.MessageRegisterFN(func(reg vivid.MessageRegistry) {
 				reg.RegisterMessage("agent.req", new(agentTelemetryReq))
 				reg.RegisterMessage("agent.reply", new(agentTelemetryReply))
-				reg.RegisterMessage("demo.req", new(virtualTickMsg))
-				reg.RegisterMessage("demo.reply", new(virtualTickReply))
+				reg.RegisterMessage("probe.req", new(workload.Request))
+				reg.RegisterMessage("probe.reply", new(workload.Reply))
 			}))
 			for index, address := range addresses {
 				opts := []vivid.ActorSystemClusterOption{vivid.WithActorSystemClusterName("collection-modes"), vivid.WithActorSystemClusterBootstrap(index == 0), vivid.WithActorSystemClusterLaunchDelay(0), vivid.WithActorSystemClusterCoordinationMembers(map[uint64]string{1: addresses[0]}), vivid.WithActorSystemClusterVirtualActors(vivid.VirtualActorRoutingOptions{})}
@@ -121,7 +122,7 @@ func TestCollectionModes(t *testing.T) {
 					opts = append(opts, vivid.WithActorSystemClusterSeeds(addresses[0]))
 				}
 				collector := collectors[index]
-				system := bootstrap.NewActorSystem(register, vivid.WithActorSystemLogger(log.NewSilentLogger()), vivid.WithActorSystemEnableMetrics(true), vivid.WithActorSystemMetrics(collector), vivid.WithActorSystemRemoting(address), vivid.WithActorSystemClusterOptions(opts...), vivid.WithActorSystemVirtualActorProvider("counter", vivid.VirtualActorProviderFN(func(_, _ string) vivid.Actor { return &statefulEntity{nodeName: address, collector: collector} })))
+				system := bootstrap.NewActorSystem(register, vivid.WithActorSystemLogger(log.NewSilentLogger()), vivid.WithActorSystemEnableMetrics(true), vivid.WithActorSystemMetrics(collector), vivid.WithActorSystemRemoting(address), vivid.WithActorSystemClusterOptions(opts...), vivid.WithActorSystemVirtualActorProvider("counter", vivid.VirtualActorProviderFN(func(_, _ string) vivid.Actor { return &workload.Actor{NodeName: address, Collector: collector} })))
 				if err := system.Start(); err != nil {
 					t.Fatal(err)
 				}
@@ -168,8 +169,8 @@ func TestCollectionModes(t *testing.T) {
 				time.Sleep(10 * time.Millisecond)
 			}
 			ag := newLiveAggregator("collection-modes", "/console-agent", nil, nil, nil, nil)
-			ag.collection = collectionOptions{Telemetry: mode.telemetry, Demo: mode.demo, TelemetryInterval: 400 * time.Millisecond, DemoInterval: 200 * time.Millisecond}
-			result := collectionModeResult{Mode: mode.name, TelemetryIntervalMs: 400, DemoIntervalMs: 200}
+			ag.collection = collectionOptions{Telemetry: mode.telemetry, Workload: mode.probe, TelemetryInterval: 400 * time.Millisecond, WorkloadInterval: 200 * time.Millisecond}
+			result := collectionModeResult{Mode: mode.name, TelemetryIntervalMs: 400, WorkloadIntervalMs: 200}
 			for _, collector := range collectors {
 				result.NodesBefore = append(result.NodesBefore, metricSnapshotReply(collector))
 			}
@@ -184,12 +185,12 @@ func TestCollectionModes(t *testing.T) {
 			}()
 			go func() {
 				defer wait.Done()
-				runCollectionLoop(ctx, mode.demo, ag.collection.DemoInterval, func() {
-					_, err := systems[0].Ask(systems[0].Cluster().VirtualRef("counter", "probe"), &virtualTickMsg{Delta: 1}, time.Second).Result()
+				runCollectionLoop(ctx, mode.probe, ag.collection.WorkloadInterval, func() {
+					_, err := systems[0].Ask(systems[0].Cluster().VirtualRef("counter", "probe"), &workload.Request{Delta: 1}, time.Second).Result()
 					if err != nil {
 						unknown.Add(1)
 						errorsMu.Lock()
-						result.DemoErrors = append(result.DemoErrors, err.Error())
+						result.ProbeErrors = append(result.ProbeErrors, err.Error())
 						errorsMu.Unlock()
 					} else {
 						confirmed.Add(1)
@@ -202,8 +203,8 @@ func TestCollectionModes(t *testing.T) {
 			wait.Wait()
 			result.Seconds = time.Since(started).Seconds()
 			result.Polls = polls.Load()
-			result.DemoConfirmed = confirmed.Load()
-			result.DemoUnknown = unknown.Load()
+			result.ProbeConfirmed = confirmed.Load()
+			result.ProbeUnknown = unknown.Load()
 			for _, collector := range collectors {
 				result.NodesAfter = append(result.NodesAfter, metricSnapshotReply(collector))
 			}
@@ -214,11 +215,11 @@ func TestCollectionModes(t *testing.T) {
 			for index := range collectors {
 				business += result.NodesAfter[index].BusinessRequestsTotal - result.NodesBefore[index].BusinessRequestsTotal
 			}
-			if !mode.demo && business != 0 {
+			if !mode.probe && business != 0 {
 				t.Fatalf("idle mode processed business: %d", business)
 			}
-			if mode.demo && (business == 0 || result.DemoConfirmed == 0 || result.DemoUnknown != 0) {
-				t.Fatalf("demo did not complete: %+v", result)
+			if mode.probe && (business == 0 || result.ProbeConfirmed == 0 || result.ProbeUnknown != 0) {
+				t.Fatalf("probe did not complete: %+v", result)
 			}
 			if !mode.telemetry && (result.Polls != 0 || len(result.Samples) != 0) {
 				t.Fatal("disabled telemetry produced samples")
@@ -230,14 +231,14 @@ func TestCollectionModes(t *testing.T) {
 				if sample.CoordinationLatencyMs != nil {
 					t.Fatal("invented latency")
 				}
-				if !mode.demo && sample.BusinessRequestsPerSec != nil && *sample.BusinessRequestsPerSec != 0 {
+				if !mode.probe && sample.BusinessRequestsPerSec != nil && *sample.BusinessRequestsPerSec != 0 {
 					t.Fatal("runtime work mislabeled as business")
 				}
 			}
 			results = append(results, result)
 		})
 	}
-	data, err := json.MarshalIndent(map[string]any{"scope": "two ActorSystems in one process, real local TCP/WAL; collector windows 400ms, demo 200ms; three-second bounded checks, not capacity measurements", "modes": results}, "", "  ")
+	data, err := json.MarshalIndent(map[string]any{"scope": "two ActorSystems in one process, real local TCP/WAL; collector windows 400ms, probe 200ms; three-second bounded checks, not capacity measurements", "modes": results}, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}

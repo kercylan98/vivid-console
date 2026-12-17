@@ -3,7 +3,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Panel } from '@/components/ui/Panel';
 import { SearchInput } from '@/components/ui/SearchInput';
 import { Sparkline } from '@/components/ui/Sparkline';
-import { SEVERITY_TONE } from '@/config/status-meta';
+import { EVENT_TYPE_LABEL, SEVERITY_TONE } from '@/config/status-meta';
 import { useConsole } from '@/store/console-store';
 import type { EventSeverity } from '@/types/telemetry';
 import { formatBytes, formatCompactNumber, formatTimeClock } from '@/utils/format';
@@ -31,7 +31,7 @@ export function MetricsView() {
 
   const live = activeCluster.gateway.mode === 'live';
   const fresh = latest != null && Date.now() - latest.timestamp <= Math.max(
-    5000, (activeCluster.telemetry?.intervalMs ?? 1600) * 3
+    5000, activeCluster.gateway.pollIntervalMs * 2, (activeCluster.telemetry?.intervalMs ?? 1600) * 3
   );
   const rateKnown = !live || (fresh && (latest?.rateSampledNodes ?? 0) > 0);
   const sampleKnown = !live || (fresh && (latest?.sampledNodes ?? 0) > 0);
@@ -103,11 +103,11 @@ export function MetricsView() {
       <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
         {live ? <>
           主动遥测：{activeCluster.telemetry?.enabled ? '开启' : '关闭或未报告'} ·
-          演示业务：{activeCluster.telemetry?.demoTrafficEnabled ? '开启' : '关闭'} ·
+          部署探测负载：{activeCluster.telemetry?.deploymentWorkloadEnabled ? '开启（真实请求）' : '关闭'} ·
           有效速率节点 {latest?.rateSampledNodes ?? 0}/{latest?.expectedNodes ?? 0} ·
           各节点采样窗口并集 {latest?.windowStart || '—'}–{latest?.windowEnd || '—'} ms。
           采集请求计入内部 Actor 与网络计数，业务请求只包含声明的埋点范围。
-        </> : 'SIMULATION：本页为本地仿真数据。'}
+        </> : '请连接真实网关后查看观测数据。'}
       </p>
       {/* Live pkg/metrics charts grid */}
       <div className="grid shrink-0 grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -185,9 +185,9 @@ export function MetricsView() {
               <span className="font-mono-tabular shrink-0 text-[11px]" style={{ color: 'var(--text-muted)' }}>
                 {formatTimeClock(evt.timestamp)}
               </span>
-              <Badge tone={SEVERITY_TONE[evt.severity]} mono className="w-fit shrink-0">
-                {evt.type}
-              </Badge>
+              <span title={evt.type}><Badge tone={SEVERITY_TONE[evt.severity]} mono className="w-fit shrink-0">
+                {EVENT_TYPE_LABEL[evt.type] ?? evt.type}
+              </Badge></span>
               <div className="min-w-0 flex-1">
                 <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
                   {evt.summary}

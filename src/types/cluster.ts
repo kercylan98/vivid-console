@@ -73,10 +73,10 @@ export interface ClusterNode {
   coordinationNodeId?: number;
   /** Whether VirtualActorProvider is registered on this node */
   hostsVirtualActors: boolean;
-  /** Drain progress 0..1 when gracefully draining or exiting */
-  drainProgress: number;
-  /** Active failure-timeout countdown progress 0..1 when unreachable */
-  fenceProgress: number;
+  /** Observed drain progress 0..1; null when runtime does not expose it */
+  drainProgress: number | null;
+  /** Observed session fencing progress; null when no caller-specific observation exists */
+  fenceProgress: number | null;
   /** Created timestamp (epoch ms) */
   createdAt: number;
   /** Timestamp when node entered REMOVED for MemberRetention reaping */

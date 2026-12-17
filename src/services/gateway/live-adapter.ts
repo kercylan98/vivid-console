@@ -35,7 +35,7 @@ async function storeResponseError(response: Response, action: string): Promise<E
  */
 export class LiveVividGatewayAdapter implements ClusterGatewayClient {
   private async shardRequest<T>(cluster: ManagedCluster, path: string, body?: ShardActionBody): Promise<T> {
-    if (cluster.gateway.mode !== 'live') throw new Error('仿真集群不提供真实分片观测或管理');
+    if (cluster.gateway.mode !== 'live') throw new Error('仅支持真实网关的分片观测或管理');
     if (body && cluster.gateway.accessMode === 'readonly') throw new Error('当前网关为只读模式');
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 12_000);
@@ -104,7 +104,7 @@ export class LiveVividGatewayAdapter implements ClusterGatewayClient {
   ): Promise<{ ok: boolean; profile?: GatewayAuthMeResponse; error?: string }> {
     const cleanToken = authToken.trim();
     if (!cleanToken) {
-      return { ok: false, error: '请输入管理员 Bearer Token' };
+      return { ok: false, error: '请输入访问 Bearer Token' };
     }
     try {
       const controller = new AbortController();
@@ -117,7 +117,7 @@ export class LiveVividGatewayAdapter implements ClusterGatewayClient {
       if (res.status === 401 || res.status === 403) {
         return {
           ok: false,
-          error: '网关认证失败：Bearer Token 无效或当前公开网关已锁定为只读模式',
+          error: '网关认证失败：Bearer Token 无效或缺少当前集群的访问权限',
         };
       }
       if (!res.ok) {
@@ -150,6 +150,7 @@ export class LiveVividGatewayAdapter implements ClusterGatewayClient {
       this.testConnection(endpointUrl, authToken),
     ]);
     if (!res.ok) {
+      if (res.status === 401) { const error = new Error('此网关需要登录，请先验证访问凭据'); error.name = 'GatewayAuthenticationRequired'; throw error; }
       throw new Error(`Snapshot 请求失败: HTTP ${res.status}`);
     }
     const data = (await res.json()) as GatewaySnapshotResponse;

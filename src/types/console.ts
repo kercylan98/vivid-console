@@ -14,7 +14,7 @@ export type ConsoleViewId =
 
 export type ThemeMode = 'dark' | 'light';
 
-export type ClusterConnectionMode = 'live' | 'simulation';
+export type ClusterConnectionMode = 'live';
 
 export type ClusterAccessMode = 'admin' | 'readonly';
 
@@ -22,8 +22,7 @@ export type ClusterConnectionStatus =
   | 'connected'
   | 'connecting'
   | 'reconnecting'
-  | 'disconnected'
-  | 'simulated';
+  | 'disconnected';
 
 export interface GatewayConfig {
   mode: ClusterConnectionMode;
@@ -35,6 +34,7 @@ export interface GatewayConfig {
   tlsVerified: boolean;
   pollIntervalMs: number;
   lastError?: string;
+  authenticationRequired?: boolean;
   lastSyncedAt?: number;
 }
 

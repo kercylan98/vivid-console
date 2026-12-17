@@ -1,4 +1,11 @@
-export type PacketKind = 'gossip' | 'raft' | 'business' | 'migration' | 'fence';
+export type PacketKind = 'gossip' | 'raft' | 'business' | 'telemetry' | 'migration' | 'fence' | 'connection';
+
+export interface FlowVisual {
+  label?: string;
+  outcome?: 'ok' | 'failed' | 'closed';
+  oneShot?: boolean;
+  count?: number;
+}
 
 /**
  * Directed communication packet rendered on the live topology canvas.
@@ -20,6 +27,12 @@ export interface MessageFlowPacket {
 }
 
 export type ClusterEventType =
+  | 'NodeLifecycleChangedEvent'
+  | 'NodeReachabilityChangedEvent'
+  | 'RemotingConnectionFailedEvent'
+  | 'RemotingEnvelopSendFailedEvent'
+  | 'RemotingInboundConnectionEstablishedEvent'
+  | 'RemotingOutboundConnectionEstablishedEvent'
   | 'ClusterMembersChangedEvent'
   | 'ClusterReachabilityChangedEvent'
   | 'VirtualActorMigratedEvent'
@@ -67,6 +80,6 @@ export interface MetricSample {
 export interface TelemetryObservation {
   enabled: boolean;
   intervalMs: number;
-  demoTrafficEnabled: boolean;
+  deploymentWorkloadEnabled: boolean;
   trafficObservation: 'unknown' | 'observed' | 'no_observed_traffic';
 }

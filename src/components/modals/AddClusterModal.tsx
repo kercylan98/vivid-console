@@ -4,16 +4,17 @@ import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { liveGatewayAdapter } from '@/services/gateway/live-adapter';
 import { deriveWsUrlFromHttp } from '@/services/gateway/protocol';
+import { useAuth } from '@/store/auth-store';
 import { useConsole } from '@/store/console-store';
-import type { ClusterAccessMode, ClusterConnectionMode, ManagedCluster } from '@/types/console';
+import type { ClusterAccessMode, ManagedCluster } from '@/types/console';
 
 export function AddClusterModal() {
+  const { signInWithGatewayToken } = useAuth();
   const { addClusterOpen, setAddClusterOpen, addCluster } = useConsole();
   const [name, setName] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [description, setDescription] = useState('');
   const [environment, setEnvironment] = useState<ManagedCluster['environment']>('production');
-  const [mode, setMode] = useState<ClusterConnectionMode>('live');
   const [accessMode, setAccessMode] = useState<ClusterAccessMode>('admin');
   const [endpointUrl, setEndpointUrl] = useState('http://127.0.0.1:9443/api/v1');
   const [wsUrl, setWsUrl] = useState('');
@@ -46,16 +47,20 @@ export function AddClusterModal() {
     }
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const cleanName = name.trim();
     if (!cleanName) return;
+    if (authToken.trim()) {
+      const verified = await signInWithGatewayToken(endpointUrl, authToken);
+      if (!verified.ok) { setTestResult({ok:false,text:verified.error ?? '身份验证失败'}); return; }
+    }
     addCluster({
       name: cleanName,
       displayName: displayName.trim() || cleanName,
       description: description.trim(),
       environment,
-      mode,
+      mode: 'live',
       accessMode,
       endpointUrl: endpointUrl.trim(),
       wsUrl: wsUrl.trim() || deriveWsUrlFromHttp(endpointUrl),
@@ -75,7 +80,7 @@ export function AddClusterModal() {
       open={addClusterOpen}
       onClose={() => setAddClusterOpen(false)}
       title="接入 Vivid 集群"
-      subtitle="对接遵循 Vivid Admin Gateway Protocol v1 的真实集群网关，或创建本地仿真沙盒"
+      subtitle="对接 Vivid Admin Gateway；数据与操作权限均由服务端提供"
       maxWidthClass="max-w-xl"
       footer={
         <>
@@ -89,37 +94,6 @@ export function AddClusterModal() {
       }
     >
       <form id="add-cluster-form" onSubmit={handleSubmit} className="space-y-3.5 text-xs">
-        {/* Connection Mode */}
-        <div className="grid grid-cols-2 gap-2">
-          {(
-            [
-              { id: 'live', title: '实时网关 (Live Gateway)', desc: 'HTTP Snapshot + WebSocket /stream' },
-              { id: 'simulation', title: '本地仿真 (Demo Sandbox)', desc: '内置 60fps 拓扑演绎与故障演练' },
-            ] as const
-          ).map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => {
-                setMode(opt.id);
-                setTestResult(null);
-              }}
-              className="rounded-lg border p-2.5 text-left transition-colors"
-              style={{
-                backgroundColor: mode === opt.id ? 'var(--brand-gold-subtle)' : 'var(--bg-elevated)',
-                borderColor: mode === opt.id ? 'var(--brand-gold)' : 'var(--border-subtle)',
-              }}
-            >
-              <div className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-                {opt.title}
-              </div>
-              <div className="mt-0.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                {opt.desc}
-              </div>
-            </button>
-          ))}
-        </div>
-
         {/* Access Mode */}
         <div className="grid grid-cols-2 gap-2">
           <button
@@ -220,7 +194,7 @@ export function AddClusterModal() {
                 color: 'var(--text-primary)',
               }}
             />
-            {mode === 'live' && (
+            {(
               <Button
                 size="sm"
                 variant="secondary"
@@ -253,7 +227,7 @@ export function AddClusterModal() {
           )}
         </div>
 
-        {mode === 'live' && (
+        {(
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label htmlFor="cluster-ws" className="mb-1 block font-medium" style={{ color: 'var(--text-secondary)' }}>

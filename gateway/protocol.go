@@ -13,6 +13,7 @@ const (
 )
 
 type HealthResponse struct {
+	PublicRead  bool       `json:"publicRead"`
 	Protocol    string     `json:"protocol"`
 	ClusterName string     `json:"clusterName"`
 	AccessMode  AccessMode `json:"accessMode"`
@@ -44,10 +45,10 @@ type SnapshotResponse struct {
 
 // TelemetryDTO 描述采集行为；未按边和协议埋点时，流量归因为 unknown。
 type TelemetryDTO struct {
-	Enabled            bool   `json:"enabled"`
-	IntervalMs         int    `json:"intervalMs"`
-	DemoTrafficEnabled bool   `json:"demoTrafficEnabled"`
-	TrafficObservation string `json:"trafficObservation"`
+	Enabled                   bool   `json:"enabled"`
+	IntervalMs                int    `json:"intervalMs"`
+	DeploymentWorkloadEnabled bool   `json:"deploymentWorkloadEnabled"`
+	TrafficObservation        string `json:"trafficObservation"`
 }
 
 type NodeRemotingDTO struct {
@@ -91,8 +92,8 @@ type NodeDTO struct {
 	CoordinationKind   string          `json:"coordinationKind"`
 	CoordinationNodeID *uint64         `json:"coordinationNodeId,omitempty"`
 	HostsVirtualActors bool            `json:"hostsVirtualActors"`
-	DrainProgress      float64         `json:"drainProgress"`
-	FenceProgress      float64         `json:"fenceProgress"`
+	DrainProgress      *float64        `json:"drainProgress"`
+	FenceProgress      *float64        `json:"fenceProgress"`
 	CreatedAt          int64           `json:"createdAt"`
 	Remoting           NodeRemotingDTO `json:"remoting"`
 	Runtime            NodeRuntimeDTO  `json:"runtime"`
@@ -132,12 +133,23 @@ type CoordinationDTO struct {
 	AppliedIndex         uint64                  `json:"appliedIndex"`
 	ConfigurationVersion uint64                  `json:"configurationVersion"`
 	Joint                bool                    `json:"joint"`
+	QuorumCheck          *QuorumCheckDTO         `json:"quorumCheck,omitempty"`
 	QuorumHealthy        *bool                   `json:"quorumHealthy"` // nil 表示未取得多数派可用性的独立证据
 	HeartbeatIntervalMs  *int                    `json:"heartbeatIntervalMs"`
 	ElectionMinMs        *int                    `json:"electionMinMs"`
 	ElectionMaxMs        *int                    `json:"electionMaxMs"`
 	Members              []CoordinationMemberDTO `json:"members"`
 	Replacement          any                     `json:"replacement"`
+}
+
+// QuorumCheckDTO is evidence for one bounded majority read, never a lease.
+type QuorumCheckDTO struct {
+	State      string `json:"state"`
+	CheckedAt  int64  `json:"checkedAt"`
+	ValidForMs int64  `json:"validForMs"`
+	Term       uint64 `json:"term"`
+	Index      uint64 `json:"index"`
+	Error      string `json:"error,omitempty"`
 }
 
 type StoreRecordDTO struct {
@@ -181,11 +193,15 @@ type MetricSampleDTO struct {
 }
 
 type EdgeFlowDelta struct {
-	FromNodeID  string `json:"fromNodeId"`
-	ToNodeID    string `json:"toNodeId"`
-	Kind        string `json:"kind"` // gossip | raft | business | migration | fence
-	Rate        int    `json:"rate"`
-	BytesPerSec int    `json:"bytesPerSec,omitempty"`
+	Label       string  `json:"label,omitempty"`
+	Outcome     string  `json:"outcome,omitempty"` // ok | failed | closed
+	Count       uint64  `json:"count,omitempty"`
+	OneShot     bool    `json:"oneShot,omitempty"`
+	FromNodeID  string  `json:"fromNodeId"`
+	ToNodeID    string  `json:"toNodeId"`
+	Kind        string  `json:"kind"` // telemetry | connection | gossip | raft | business | migration | fence
+	Rate        float64 `json:"rate"`
+	BytesPerSec int     `json:"bytesPerSec,omitempty"`
 }
 
 type StreamFrame struct {

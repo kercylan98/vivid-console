@@ -58,6 +58,11 @@ type Handler struct {
 
 func NewHandler(cfg Config) *Handler {
 	cfg.ShardNodes = maps.Clone(cfg.ShardNodes)
+	cfg.Tokens = maps.Clone(cfg.Tokens)
+	for key, p := range cfg.Tokens {
+		p.ClusterScopes = append([]string(nil), p.ClusterScopes...)
+		cfg.Tokens[key] = p
+	}
 	if cfg.AccessMode == "" {
 		cfg.AccessMode = AccessModeReadOnly
 	}
@@ -78,6 +83,7 @@ func NewHandler(cfg Config) *Handler {
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Access-Control-Allow-Origin", h.cfg.AllowOrigin)
 	w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
@@ -93,7 +99,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.authorize(r) {
+	if r.URL.Path != "/api/v1/health" && !h.authorize(r) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 		return
 	}
@@ -121,54 +127,34 @@ func (h *Handler) registerRoutes() {
 	h.mux.HandleFunc("DELETE /api/v1/store/{namespace}/{key}", h.requirePermission(PermStoreWrite, h.handleDeleteStore))
 
 	if h.cfg.StreamUpgrade != nil {
-		h.mux.HandleFunc("GET /api/v1/stream", h.cfg.StreamUpgrade)
+		h.mux.HandleFunc("GET /api/v1/stream", h.requirePermission(PermClusterRead, h.cfg.StreamUpgrade))
 	}
 }
 
 func (h *Handler) resolvePrincipal(r *http.Request) (Principal, bool, bool) {
 	authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
-	token := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
-	if token == authHeader {
-		token = ""
+	token := ""
+	if strings.HasPrefix(authHeader, "Bearer ") {
+		token = strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
 	}
-	if token == "" {
+	// Query credentials are accepted only for WebSocket upgrades, where browsers cannot set Authorization.
+	if token == "" && r.URL.Path == "/api/v1/stream" {
 		token = strings.TrimSpace(r.URL.Query().Get("token"))
 	}
-
+	if token == "" {
+		if h.cfg.AccessMode == AccessModeReadOnly && h.cfg.AllowAnonymousRead {
+			return Principal{Username: "guest", Role: RoleViewer, ClusterScopes: []string{h.cfg.ClusterName}}, true, false
+		}
+		return Principal{}, false, false
+	}
 	if len(h.cfg.Tokens) > 0 {
-		if token != "" {
-			p, ok := h.cfg.Tokens[token]
-			return p, ok, ok
-		}
-		if h.cfg.AllowAnonymousRead {
-			return Principal{Username: "guest", Role: RoleViewer, ClusterScopes: []string{"*"}}, true, false
-		}
+		p, ok := h.cfg.Tokens[token]
+		return p, ok, ok
+	}
+	if h.cfg.AuthToken == "" || token != h.cfg.AuthToken {
 		return Principal{}, false, false
 	}
-
-	if h.cfg.AuthToken == "" {
-		if token != "" {
-			// Explicitly supplied token cannot be verified when gateway has no token configured.
-			return Principal{}, false, false
-		}
-		role := RoleViewer
-		if h.cfg.AccessMode == AccessModeAdmin {
-			role = RoleSuperAdmin
-		}
-		return Principal{Username: "guest", Role: role, ClusterScopes: []string{"*"}}, true, false
-	}
-
-	if token == "" && h.cfg.AllowAnonymousRead {
-		return Principal{Username: "guest", Role: RoleViewer, ClusterScopes: []string{"*"}}, true, false
-	}
-	if token != h.cfg.AuthToken {
-		return Principal{}, false, false
-	}
-	role := RoleViewer
-	if h.cfg.AccessMode == AccessModeAdmin {
-		role = RoleSuperAdmin
-	}
-	return Principal{Username: "admin-token", Role: role, ClusterScopes: []string{"*"}}, true, true
+	return Principal{Username: "admin-token", Role: RoleSuperAdmin, ClusterScopes: []string{h.cfg.ClusterName}}, true, true
 }
 
 func (h *Handler) authorize(r *http.Request) bool {
@@ -197,6 +183,10 @@ func (h *Handler) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 		return
 	}
+	if !p.Allows(PermClusterRead, h.cfg.ClusterName) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "cluster scope denied"})
+		return
+	}
 	effectiveMode := AccessModeReadOnly
 	if h.cfg.AccessMode == AccessModeAdmin && p.Allows(PermNodeDrain, h.cfg.ClusterName) {
 		effectiveMode = AccessModeAdmin
@@ -211,12 +201,13 @@ func (h *Handler) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleHealth(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Cache-Control", "public, max-age=1")
+	w.Header().Set("Cache-Control", "private, no-store")
 	localID, rev, _, _ := h.cfg.Observer.LatestState()
 	writeJSON(w, http.StatusOK, HealthResponse{
 		Protocol:    ProtocolVersion,
 		ClusterName: h.cfg.ClusterName,
 		AccessMode:  h.cfg.AccessMode,
+		PublicRead:  h.cfg.AccessMode == AccessModeReadOnly && h.cfg.AllowAnonymousRead,
 		LocalNodeID: localID,
 		Revision:    rev,
 		UptimeSec:   int64(time.Since(h.startedAt).Seconds()),
@@ -224,7 +215,7 @@ func (h *Handler) handleHealth(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (h *Handler) handleSnapshot(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Cache-Control", "public, max-age=1")
+	w.Header().Set("Cache-Control", "private, no-store")
 	if h.cfg.CachedSnapshot != nil {
 		if raw, ok := h.cfg.CachedSnapshot(); ok && len(raw) > 0 {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")

@@ -199,8 +199,8 @@ export function ShardsPanel() {
 
   const observed = detail?.observation;
   const replacement = detail?.configuration.Replacement;
-  return <Panel title="业务数据分片" subtitle="独立 Raft 组 · 本网关本地采样 · 业务使用方式保持不变" bodyClassName="space-y-4 p-4" actions={<Badge tone={live ? 'gold' : 'joining'}>{live ? 'LIVE / 本地观察' : 'SIMULATION / 无真实分片数据'}</Badge>}>
-    {!live ? <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>仿真视图不提供真实分片容量、复制或多数派证据。连接启用分片的真实节点网关后，可查看逐片观测及执行运维。</p> : <>
+  return <Panel title="业务数据分片" subtitle="独立 Raft 组 · 本网关本地采样 · 业务使用方式保持不变" bodyClassName="space-y-4 p-4" actions={<Badge tone={live ? 'gold' : 'joining'}>{live ? 'LIVE / 本地观察' : '未连接真实网关'}</Badge>}>
+    {!live ? <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>当前尚未连接真实网关。连接启用分片的真实节点网关后，可查看逐片观测及执行运维。</p> : <>
       {error && <div role="alert" className="rounded-md border p-3 text-xs" style={{ borderColor: 'var(--status-error)', color: 'var(--status-error)' }}>{error}。未取得观测不表示健康，也不表示数据丢失。</div>}
       <form onSubmit={locate} className="flex flex-wrap gap-2">
         <select aria-label="定位类型" className={inputClass} style={field} value={routeType} onChange={(e) => { setRouteType(e.target.value as 'actor' | 'store'); setRouteResult(null); }}><option value="actor">Actor 身份</option><option value="store">存储键</option></select>

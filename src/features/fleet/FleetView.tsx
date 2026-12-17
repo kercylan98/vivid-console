@@ -1,4 +1,4 @@
-import { internalProcessing } from '@/utils/telemetry';
+import { internalProcessing, quorumHealth } from '@/utils/telemetry';
 import { useMemo, useState } from 'react';
 import {
   Activity,
@@ -63,8 +63,8 @@ export function FleetView() {
       upNodes += c.nodes.filter((n) => n.status === 'UP' && n.reachability !== 'UNREACHABLE').length;
       totalActors += c.virtualActors.length;
       totalMsg += internalProcessing(c).value;
-      if (c.coordination.quorumHealthy) healthyQuorums += 1;
-      if (c.coordination.quorumHealthy === null) unknownQuorums += 1;
+      if (quorumHealth(c)) healthyQuorums += 1;
+      if (quorumHealth(c) === null) unknownQuorums += 1;
     }
     return { upNodes, totalNodes, totalActors, totalMsg, healthyQuorums, unknownQuorums };
   }, [clusters]);
@@ -180,7 +180,7 @@ export function FleetView() {
                           {cluster.displayName}
                         </span>
                         <Badge tone={cluster.gateway.mode === 'live' ? 'up' : 'gold'} mono>
-                          {cluster.gateway.mode === 'live' ? 'LIVE' : 'DEMO'}
+                          LIVE
                         </Badge>
                         <Badge tone="removed" mono>
                           {cluster.environment}
@@ -223,7 +223,7 @@ export function FleetView() {
                           <div
                             className="font-mono-tabular inline-flex items-center gap-1 font-semibold"
                             style={{
-                              color: cluster.coordination.quorumHealthy === null ? 'var(--text-muted)' : cluster.coordination.quorumHealthy
+                              color: quorumHealth(cluster) === null ? 'var(--text-muted)' : quorumHealth(cluster)
                                 ? 'var(--status-up)'
                                 : 'var(--status-error)',
                             }}

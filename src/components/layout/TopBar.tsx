@@ -1,4 +1,4 @@
-import { Eye, Lock, Moon, Plus, RotateCcw, ShieldCheck, Sun, Wrench } from 'lucide-react';
+import { Eye, Lock, Moon, Plus, ShieldCheck, Sun, Wrench } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { VividLogo } from '@/components/ui/VividLogo';
@@ -16,7 +16,6 @@ export function TopBar() {
     toggleTheme,
     toggleAccessMode,
     setAddClusterOpen,
-    resetClusterDemo,
   } = useConsole();
 
   const isLive = activeCluster.gateway.mode === 'live';
@@ -69,7 +68,7 @@ export function TopBar() {
             mono
           >
             {!isLive
-              ? 'DEMO SANDBOX'
+              ? '待连接'
               : liveStatus === 'connected'
                 ? 'LIVE · WS'
                 : liveStatus === 'reconnecting'
@@ -81,7 +80,7 @@ export function TopBar() {
           {activeCluster.gateway.tlsVerified && (
             <Badge tone="up">
               <ShieldCheck className="h-3 w-3" />
-              mTLS
+              HTTPS
             </Badge>
           )}
         </div>
@@ -126,17 +125,6 @@ export function TopBar() {
           </Button>
         )}
 
-        {!isLive && (
-          <Button
-            size="xs"
-            variant="ghost"
-            icon={<RotateCcw className="h-3.5 w-3.5" />}
-            onClick={resetClusterDemo}
-            title="重置本地示例集群到初始状态"
-          >
-            <span className="hidden md:inline">重置示例</span>
-          </Button>
-        )}
 
         <UserMenu />
 

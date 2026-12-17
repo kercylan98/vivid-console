@@ -1,4 +1,4 @@
-export type VirtualActorStatus = 'ACTIVE' | 'MIGRATING' | 'FENCING' | 'PASSIVATED';
+export type VirtualActorStatus = 'UNKNOWN' | 'ACTIVE' | 'MIGRATING' | 'FENCING' | 'PASSIVATED';
 
 export type MigrationReason = 'drain' | 'rebalance' | 'failover';
 

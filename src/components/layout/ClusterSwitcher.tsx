@@ -1,3 +1,4 @@
+import { quorumHealth } from '@/utils/telemetry';
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Layers, Plus } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
@@ -51,10 +52,9 @@ export function ClusterSwitcher() {
       >
         <span
           className="h-2 w-2 shrink-0 rounded-full"
+          title={activeCluster.gateway.status === 'disconnected' ? '网关连接中断' : quorumHealth(activeCluster) === null ? '多数派尚未验证或验证已过期' : quorumHealth(activeCluster) ? '最近一次多数派读取成功' : '最近一次多数派读取失败'}
           style={{
-            backgroundColor: activeCluster.coordination.quorumHealthy
-              ? 'var(--status-up)'
-              : 'var(--status-error)',
+            backgroundColor: activeCluster.gateway.status === 'disconnected' || quorumHealth(activeCluster) === false ? 'var(--status-error)' : quorumHealth(activeCluster) === true ? 'var(--status-up)' : 'var(--text-muted)',
           }}
         />
         <span className="font-mono-tabular max-w-[160px] truncate font-semibold">
@@ -127,7 +127,7 @@ export function ClusterSwitcher() {
                         {cluster.displayName}
                       </span>
                       <Badge tone={cluster.gateway.mode === 'live' ? 'up' : 'gold'} mono>
-                        {cluster.gateway.mode === 'live' ? 'LIVE' : 'DEMO'}
+                        LIVE
                       </Badge>
                     </div>
                     <div className="mt-0.5 flex items-center gap-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>
@@ -135,7 +135,7 @@ export function ClusterSwitcher() {
                       <span>·</span>
                       <span className="font-mono-tabular">{cluster.virtualActors.length} 虚拟体</span>
                       <span>·</span>
-                      <span>{cluster.coordination.quorumHealthy === null ? '多数派未验证' : cluster.coordination.quorumHealthy ? '多数派正常' : '多数派降级'}</span>
+                      <span>{quorumHealth(cluster) === null ? '多数派未验证' : quorumHealth(cluster) ? '多数派正常' : '多数派降级'}</span>
                     </div>
                   </div>
                   {selected && (

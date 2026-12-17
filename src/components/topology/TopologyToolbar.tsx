@@ -1,38 +1,21 @@
-import {
-  ArrowRightLeft,
-  Flame,
-  Pause,
-  Play,
-  Plus,
-  RefreshCw,
-  Trash2,
-  Zap,
-} from 'lucide-react';
+import { Pause, Play } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { PACKET_KIND_META } from '@/config/status-meta';
-import { CHOREOGRAPHY_SCENARIOS } from '@/services/simulation/scenarios';
 import { useConsole } from '@/store/console-store';
 import type { PacketKind } from '@/types/telemetry';
 
-const PACKET_KINDS: PacketKind[] = ['gossip', 'raft', 'business', 'migration', 'fence'];
+const PACKET_KINDS: PacketKind[] = ['telemetry', 'connection', 'gossip', 'raft', 'business', 'migration', 'fence'];
 
 export function TopologyToolbar() {
   const {
     activeCluster,
-    isReadOnly,
     isPaused,
     togglePaused,
-    simSpeed,
-    setSimSpeed,
     layers,
     toggleLayer,
-    runScenario,
-    setJoinNodeOpen,
-    purgeRemoved,
   } = useConsole();
 
   const isLive = activeCluster.gateway.mode === 'live';
-  const removedCount = activeCluster.nodes.filter((n) => n.status === 'REMOVED').length;
 
   return (
     <div
@@ -86,63 +69,6 @@ export function TopologyToolbar() {
 
       {/* Right: Live choreography controls & playback */}
       <div className="flex flex-wrap items-center gap-1">
-        {!isLive &&
-          CHOREOGRAPHY_SCENARIOS.map((sc) => {
-            const icon =
-              sc.id === 'graceful-drain' ? (
-                <ArrowRightLeft className="h-3.5 w-3.5" />
-              ) : sc.id === 'crash-failover' ? (
-                <Flame className="h-3.5 w-3.5" />
-              ) : sc.id === 'join-node' ? (
-                <Plus className="h-3.5 w-3.5" />
-              ) : (
-                <RefreshCw className="h-3.5 w-3.5" />
-              );
-            const variant =
-              sc.id === 'graceful-drain'
-                ? 'warning'
-                : sc.id === 'crash-failover'
-                  ? 'danger'
-                  : 'secondary';
-            return (
-              <Button
-                key={sc.id}
-                size="xs"
-                variant={variant}
-                disabled={isReadOnly}
-                icon={icon}
-                title={isReadOnly ? '只读模式下不可执行变更演练' : sc.description}
-                onClick={() => runScenario(sc.id)}
-              >
-                {sc.shortLabel}
-              </Button>
-            );
-          })}
-
-        {!isLive && (
-          <Button
-            size="xs"
-            variant="primary"
-            disabled={isReadOnly}
-            icon={<Zap className="h-3.5 w-3.5" />}
-            onClick={() => setJoinNodeOpen(true)}
-          >
-            加入节点
-          </Button>
-        )}
-
-        {!isLive && removedCount > 0 && (
-          <Button
-            size="xs"
-            variant="ghost"
-            disabled={isReadOnly}
-            icon={<Trash2 className="h-3.5 w-3.5" />}
-            onClick={purgeRemoved}
-          >
-            清理已移除 ({removedCount})
-          </Button>
-        )}
-
         {isLive && (
           <span
             className="font-mono-tabular hidden items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] md:inline-flex"
@@ -173,28 +99,12 @@ export function TopologyToolbar() {
           variant="secondary"
           icon={isPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
           onClick={togglePaused}
-          aria-label={isPaused ? '继续动态演绎' : '暂停动态演绎'}
+          aria-label={isPaused ? '继续流光动画' : '暂停流光动画'}
         >
           {isPaused ? '继续' : '暂停'}
         </Button>
 
-        {!isLive && (
-          <select
-            aria-label="动画播放倍速"
-            value={simSpeed}
-            onChange={(e) => setSimSpeed(Number(e.target.value))}
-            className="font-mono-tabular h-7 rounded-md border px-2 text-[11px] outline-none"
-            style={{
-              backgroundColor: 'var(--bg-elevated)',
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--text-primary)',
-            }}
-          >
-            <option value={0.5}>0.5x</option>
-            <option value={1}>1.0x</option>
-            <option value={1.75}>1.75x</option>
-          </select>
-        )}
+
       </div>
     </div>
   );

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, LogIn, LogOut, Shield, Users } from 'lucide-react';
+import { ChevronDown, LogIn, LogOut, Shield, Users } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { ROLE_DEFINITIONS } from '@/config/rbac';
@@ -8,11 +8,9 @@ import { useConsole } from '@/store/console-store';
 
 export function UserMenu() {
   const {
-    users,
     currentUser,
     isLiveAuthMode,
     isAuthenticated,
-    switchUser,
     signOut,
     setLoginModalOpen,
   } = useAuth();
@@ -114,47 +112,6 @@ export function UserMenu() {
               {currentUser.email} · Scopes: {currentUser.clusterScopes.join(', ')}
             </div>
           </div>
-
-          {!isLiveAuthMode && (
-            <div className="px-2 py-1.5">
-              <div className="px-2 py-1 text-[10.5px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                快速切换测试身份 (本地沙盒 RBAC)
-              </div>
-              {users
-                .filter((u) => u.status === 'active')
-                .map((u) => {
-                  const def = ROLE_DEFINITIONS[u.role];
-                  const selected = u.id === currentUser.id;
-                  return (
-                    <button
-                      key={u.id}
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        switchUser(u.id);
-                        setOpen(false);
-                      }}
-                      className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors"
-                      style={{
-                        backgroundColor: selected ? 'var(--brand-gold-subtle)' : 'transparent',
-                      }}
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate font-medium" style={{ color: 'var(--text-primary)' }}>
-                          {u.username}
-                        </div>
-                        <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
-                          {def.label} · {u.clusterScopes.join(', ')}
-                        </div>
-                      </div>
-                      {selected && (
-                        <Check className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--brand-gold)' }} />
-                      )}
-                    </button>
-                  );
-                })}
-            </div>
-          )}
 
           <div
             className="grid grid-cols-2 gap-1.5 border-t p-2"

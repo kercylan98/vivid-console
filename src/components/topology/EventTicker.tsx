@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronUp, Radio } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
-import { SEVERITY_TONE } from '@/config/status-meta';
+import { EVENT_TYPE_LABEL, SEVERITY_TONE } from '@/config/status-meta';
 import { useConsole } from '@/store/console-store';
 import { formatTimeClock } from '@/utils/format';
 
@@ -49,9 +49,9 @@ export function EventTicker() {
               <span className="font-mono-tabular shrink-0 text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
                 {formatTimeClock(evt.timestamp)}
               </span>
-              <Badge tone={SEVERITY_TONE[evt.severity]} mono className="shrink-0">
-                {evt.type.replace(/Event$/, '')}
-              </Badge>
+              <span title={evt.type}><Badge tone={SEVERITY_TONE[evt.severity]} mono className="shrink-0">
+                {EVENT_TYPE_LABEL[evt.type] ?? evt.type}
+              </Badge></span>
               <span className="truncate font-medium" style={{ color: 'var(--text-primary)' }}>
                 {evt.summary}
               </span>

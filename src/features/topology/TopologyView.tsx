@@ -1,4 +1,4 @@
-import { internalProcessing } from '@/utils/telemetry';
+import { internalProcessing, quorumHealth } from '@/utils/telemetry';
 import { Activity, Box, Cpu, Database, Radio, Server } from 'lucide-react';
 import { EventTicker } from '@/components/topology/EventTicker';
 import { NodeInspector } from '@/components/topology/NodeInspector';
@@ -40,9 +40,9 @@ export function TopologyView() {
         />
         <MetricChip
           label="Raft 多数派状态"
-          value={activeCluster.coordination.quorumHealthy === null ? '未验证' : activeCluster.coordination.quorumHealthy ? '健康' : '失衡'}
+          value={quorumHealth(activeCluster) === null ? '未验证' : quorumHealth(activeCluster) ? '健康' : '失衡'}
           subvalue={`Term ${activeCluster.coordination.term}`}
-          accent={activeCluster.coordination.quorumHealthy === null ? 'var(--text-muted)' : activeCluster.coordination.quorumHealthy ? 'var(--brand-gold)' : 'var(--status-error)'}
+          accent={quorumHealth(activeCluster) === null ? 'var(--text-muted)' : quorumHealth(activeCluster) ? 'var(--brand-gold)' : 'var(--status-error)'}
           icon={<Database className="h-3.5 w-3.5" />}
         />
         <MetricChip
@@ -67,8 +67,8 @@ export function TopologyView() {
         />
         <MetricChip
           label="通讯动画"
-          value={activeCluster.packets.length}
-          subvalue={activeCluster.gateway.mode === 'live' ? '按边流量未观测' : '仿真流'}
+          value={activeCluster.gateway.mode === 'live' ? activeCluster.telemetry?.trafficObservation === 'observed' ? '已观测' : '未观测' : activeCluster.packets.length}
+          subvalue={activeCluster.gateway.mode === 'live' ? activeCluster.telemetry?.trafficObservation === 'observed' ? '请求 / 应答 / 连接事件' : '等待真实链路采样' : '等待真实数据'}
           accent="var(--flow-gossip)"
           icon={<Radio className="h-3.5 w-3.5" />}
         />
@@ -76,7 +76,7 @@ export function TopologyView() {
 
       {activeCluster.gateway.mode === 'live' && (
         <p className="px-4 py-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-          运行时消息含框架、采集与业务；不是业务 TPS。未埋点的协议速率和通信边不推算为动画。
+          流光展示真实采集请求、应答与已采集的 Remoting 连接事件；红色中断表示失败，橙色表示断开。成员状态变化显示在节点与事件列表；Gossip / Raft 报文尚未逐边采集。
         </p>
       )}
       {/* Layer toggles + choreography controls */}

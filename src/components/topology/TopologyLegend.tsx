@@ -4,7 +4,7 @@ export function TopologyLegend() {
     { label: 'UP · 直连可达', color: 'var(--status-up)', shape: 'dot' },
     { label: 'JOINING 握手', color: 'var(--status-joining)', shape: 'dot' },
     { label: 'LEAVING / 排空迁徙', color: 'var(--status-leaving)', shape: 'ring' },
-    { label: 'UNREACHABLE / 封禁', color: 'var(--status-error)', shape: 'dot' },
+    { label: 'UNREACHABLE / 失联', color: 'var(--status-error)', shape: 'dot' },
   ];
 
   return (

@@ -2,12 +2,8 @@ import { hasNodeRate } from '@/utils/telemetry';
 import { useMemo, useState } from 'react';
 import {
   ArrowRightLeft,
-  Flame,
   LocateFixed,
-  Plus,
-  RotateCcw,
   Server,
-  Trash2,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -31,13 +27,8 @@ export function NodesView() {
     isReadOnly,
     setSelectedNodeId,
     setActiveView,
-    setJoinNodeOpen,
     drainNode,
-    crashNode,
-    recoverNode,
-    purgeRemoved,
   } = useConsole();
-  const isLive = activeCluster.gateway.mode === 'live';
 
   const [query, setQuery] = useState('');
   const [dcFilter, setDcFilter] = useState<string>('ALL');
@@ -63,7 +54,6 @@ export function NodesView() {
     });
   }, [activeCluster.nodes, query, dcFilter, statusFilter]);
 
-  const removedCount = activeCluster.nodes.filter((n) => n.status === 'REMOVED').length;
 
   const columns: DataColumn<ClusterNode>[] = [
     {
@@ -162,7 +152,7 @@ export function NodesView() {
       render: (node) => (
         <div className="font-mono-tabular">
           <div className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-            {!hasNodeRate(node, activeCluster.gateway.mode === 'live') ? '未观测' : `${formatCompactNumber(node.runtime.internalActorProcessedPerSec)}/s`}
+            {!hasNodeRate(node, activeCluster.gateway.mode === 'live', Date.now(), activeCluster.gateway.pollIntervalMs) ? '未观测' : `${formatCompactNumber(node.runtime.internalActorProcessedPerSec)}/s`}
           </div>
           <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
             {node.runtime.sampledAt || activeCluster.gateway.mode !== 'live' ? node.runtime.memoryUsedMB : '未知'} / {node.runtime.memoryLimitMB || '未知'} MiB
@@ -176,7 +166,6 @@ export function NodesView() {
       align: 'right',
       render: (node) => {
         const healthy = node.status === 'UP' && node.reachability !== 'UNREACHABLE';
-        const recoverable = node.status === 'REMOVED' || node.reachability === 'UNREACHABLE';
         return (
           <div
             className="flex items-center justify-end gap-1"
@@ -202,27 +191,7 @@ export function NodesView() {
                 >
                   排空
                 </Button>
-                {!isLive && (
-                  <Button
-                    size="xs"
-                    variant="danger"
-                    icon={<Flame className="h-3 w-3" />}
-                    onClick={() => crashNode(node.id)}
-                  >
-                    失联
-                  </Button>
-                )}
               </>
-            )}
-            {recoverable && !isReadOnly && !isLive && (
-              <Button
-                size="xs"
-                variant="primary"
-                icon={<RotateCcw className="h-3 w-3" />}
-                onClick={() => recoverNode(node.id)}
-              >
-                重连
-              </Button>
             )}
           </div>
         );
@@ -236,28 +205,6 @@ export function NodesView() {
         className="min-h-0 flex-1"
         title={`集群成员与机房视图 · ${activeCluster.displayName}`}
         subtitle="区分 Gossip 成员生命周期 (Status) 与本地直接往返观察 (Reachability)，支持实时排空与成员维护"
-        actions={
-          <>
-            {removedCount > 0 && (
-              <Button
-                size="sm"
-                variant="ghost"
-                icon={<Trash2 className="h-3.5 w-3.5" />}
-                onClick={purgeRemoved}
-              >
-                回收 REMOVED ({removedCount})
-              </Button>
-            )}
-            <Button
-              size="sm"
-              variant="primary"
-              icon={<Plus className="h-3.5 w-3.5" />}
-              onClick={() => setJoinNodeOpen(true)}
-            >
-              加入新节点
-            </Button>
-          </>
-        }
         bodyClassName="flex flex-col overflow-hidden"
       >
         <div

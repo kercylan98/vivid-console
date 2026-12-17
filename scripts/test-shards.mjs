@@ -33,7 +33,7 @@ await assert.rejects(adapter.shardAction(cluster, 2, 'add', { group: 'scope', no
 assert.equal(calls.length, 1, '成功状态但响应损坏仍不能重发');
 calls = [];
 await assert.rejects(adapter.shardAction({ gateway: { ...cluster.gateway, accessMode: 'readonly' } }, 2, 'add', {}), /只读/);
-await assert.rejects(adapter.fetchShards({ gateway: { ...cluster.gateway, mode: 'simulation' } }), /仿真/);
+await assert.rejects(adapter.fetchShards({ gateway: { ...cluster.gateway, mode: 'simulation' } }), /真实网关/);
 assert.equal(calls.length, 0);
 responder = async () => ({ ok: true, json: async () => ({ check: { State: 'unavailable', CheckedAt: '2026-12-17T00:00:00Z', Error: 'no quorum' }, error: 'no quorum' }) });
 const diagnostic = await adapter.checkShard(cluster, 2);
@@ -42,8 +42,8 @@ assert.equal(diagnostic.check.Error, 'no quorum');
 assert.equal(calls.length, 1, 'Check只对指定片执行一次');
 console.log('Shard adapter single-send, permissions and diagnosis checks passed.');
 
-responder = async () => ({ok:true,json:async()=>({telemetry:{enabled:false,intervalMs:1600,demoTrafficEnabled:false,trafficObservation:'unknown'},nodes:[],metricsHistory:[]})});
+responder = async () => ({ok:true,json:async()=>({telemetry:{enabled:false,intervalMs:1600,deploymentWorkloadEnabled:false,trafficObservation:'unknown'},nodes:[],metricsHistory:[]})});
 const snapshot = await adapter.fetchSnapshotByEndpoint('https://node.example/api/v1');
 assert.equal(snapshot.telemetry.enabled,false,'disabled collector metadata survives adapter');
 assert.equal(snapshot.telemetry.trafficObservation,'unknown','unknown edge attribution must not become observed');
-assert.equal(snapshot.telemetry.demoTrafficEnabled,false);
+assert.equal(snapshot.telemetry.deploymentWorkloadEnabled,false);

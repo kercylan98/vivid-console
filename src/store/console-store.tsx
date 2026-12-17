@@ -14,7 +14,6 @@ import {
   getConfiguredLiveClusterIds,
   hasConfiguredLiveClusters,
 } from '@/services/gateway/live-presets';
-import { createInitialClusters } from '@/services/gateway/mock-seeds';
 import { deriveWsUrlFromHttp, type GatewayStreamFrame } from '@/services/gateway/protocol';
 import {
   loadSavedActiveClusterId,
@@ -25,37 +24,23 @@ import {
   saveTheme,
 } from '@/services/gateway/storage';
 import { VividGatewayStreamClient } from '@/services/gateway/ws-stream';
-import {
-  deleteClusterStoreKey,
-  invokeVirtualActorCall,
-  joinNewWorkerNode,
-  promoteLearnerToVoter,
-  purgeRemovedNodes,
-  recoverNodeConnection,
-  simulateNodeCrash,
-  startGracefulDrain,
-  stepClusterSimulation,
-  triggerManualMigration,
-  upsertClusterStoreKey,
-} from '@/services/simulation/engine';
-import { executeScenario, type ScenarioId } from '@/services/simulation/scenarios';
 import type {
   ClusterAccessMode,
   ConsoleViewId,
   LayerVisibility,
   ManagedCluster,
   NewClusterInput,
-  NewNodeInput,
   ThemeMode,
 } from '@/types/console';
-import type { PacketKind } from '@/types/telemetry';
+import type { FlowVisual, PacketKind } from '@/types/telemetry';
 
 import { useAuth } from './auth-store';
 export type LiveFlowHandler = (
   fromNodeId: string,
   toNodeId: string,
   kind: PacketKind,
-  rate: number
+  rate: number,
+  visual?: FlowVisual
 ) => void;
 
 interface ConsoleContextValue {
@@ -70,7 +55,6 @@ interface ConsoleContextValue {
   simSpeed: number;
   layers: LayerVisibility;
   addClusterOpen: boolean;
-  joinNodeOpen: boolean;
   setActiveClusterId: (id: string) => void;
   setActiveView: (view: ConsoleViewId) => void;
   setSelectedNodeId: (nodeId: string | null) => void;
@@ -80,25 +64,18 @@ interface ConsoleContextValue {
   setSimSpeed: (speed: number) => void;
   toggleLayer: (key: keyof LayerVisibility) => void;
   setAddClusterOpen: (open: boolean) => void;
-  setJoinNodeOpen: (open: boolean) => void;
   registerLiveFlowHandler: (handler: LiveFlowHandler) => () => void;
   addCluster: (input: NewClusterInput) => void;
   removeCluster: (clusterId: string) => void;
-  joinNode: (input: NewNodeInput) => void;
   drainNode: (nodeId: string) => void;
-  crashNode: (nodeId: string) => void;
-  recoverNode: (nodeId: string) => void;
-  purgeRemoved: () => void;
-  invokeActor: (actorId: string) => void;
-  migrateActor: (actorId: string, targetNodeId?: string) => void;
   promoteLearner: (coordinationNodeId: number) => void;
   upsertStore: (namespace: string, key: string, value: string) => void;
   deleteStore: (namespace: string, key: string) => void;
-  runScenario: (scenario: ScenarioId) => void;
-  resetClusterDemo: () => void;
 }
 
 const DEFAULT_LAYERS: LayerVisibility = {
+  connection: true,
+  telemetry: true,
   gossip: true,
   raft: true,
   business: true,
@@ -109,208 +86,19 @@ const DEFAULT_LAYERS: LayerVisibility = {
 };
 
 function buildClusterFromInput(input: NewClusterInput, explicitId?: string): ManagedCluster {
-  const id = explicitId ?? `cluster-${Date.now().toString(36)}`;
-  const now = Date.now();
-  const isLive = input.mode === 'live';
-  const seedNodeId = `inst-${input.name.slice(0, 6)}-01`;
-  const endpointUrl = input.endpointUrl.trim() || 'http://127.0.0.1:9443/api/v1';
-  const wsUrl = input.wsUrl?.trim() || deriveWsUrlFromHttp(endpointUrl);
-
-  return {
-    id,
-    name: input.name,
-    displayName: input.displayName || input.name,
-    description: input.description || (isLive ? '通过 Vivid Admin Gateway 接入的实时集群' : '本地仿真集群'),
-    environment: input.environment,
-    gateway: {
-      mode: input.mode,
-      accessMode: input.accessMode,
-      status: isLive ? 'connecting' : 'simulated',
-      endpointUrl,
-      wsUrl,
-      authToken: input.authToken?.trim() || undefined,
-      tlsVerified: endpointUrl.startsWith('https://'),
-      pollIntervalMs: 5000,
-    },
-    settings: {
-      gossipIntervalMs: 500,
-      probeTimeoutMs: 3000,
-      reachabilityTtlMs: 10000,
-      memberRetentionMs: 180000,
-      rebalanceIntervalMs: 30000,
-      failureTimeoutMs: 10000,
-    },
-    snapshotRevision: isLive ? 0 : 1,
-    nodes: isLive
-      ? []
-      : [
-          {
-            id: seedNodeId,
-            name: `${input.name}-seed-01`,
-            address: '10.16.50.11:9100',
-            dataCenter: 'dc-primary',
-            version: 'dev',
-            isSeed: true,
-            status: 'UP',
-            reachability: 'REACHABLE',
-            revision: 1,
-            coordinationKind: 'leader',
-            coordinationNodeId: 1,
-            hostsVirtualActors: true,
-            drainProgress: 0,
-            fenceProgress: 0,
-            createdAt: now,
-            remoting: {
-              inboundConnections: 1,
-              outboundConnections: 1,
-              envelopsSentPerSec: 120,
-              envelopsRecvPerSec: 118,
-              pendingEnvelops: 0,
-              bytesSentTotal: 420_000,
-              bytesRecvTotal: 405_000,
-              rttMs: 9,
-              tlsEnabled: endpointUrl.startsWith('https://'),
-            },
-            runtime: {
-              aliveActors: 18,
-              internalActorProcessedPerSec: 210,
-              mailboxPausedCount: 0,
-              deathLettersTotal: 0,
-              cpuPercent: 10,
-              memoryUsedMB: 96,
-              memoryLimitMB: 2048,
-            },
-          },
-          {
-            id: `inst-${input.name.slice(0, 6)}-02`,
-            name: `${input.name}-worker-01`,
-            address: '10.16.50.12:9100',
-            dataCenter: 'dc-secondary',
-            version: 'dev',
-            isSeed: false,
-            status: 'JOINING',
-            reachability: 'UNKNOWN',
-            revision: 1,
-            coordinationKind: 'worker',
-            hostsVirtualActors: true,
-            drainProgress: 0,
-            fenceProgress: 0,
-            createdAt: now,
-            remoting: {
-              inboundConnections: 1,
-              outboundConnections: 1,
-              envelopsSentPerSec: 80,
-              envelopsRecvPerSec: 76,
-              pendingEnvelops: 0,
-              bytesSentTotal: 110_000,
-              bytesRecvTotal: 102_000,
-              rttMs: 24,
-              tlsEnabled: endpointUrl.startsWith('https://'),
-            },
-            runtime: {
-              aliveActors: 10,
-              internalActorProcessedPerSec: 140,
-              mailboxPausedCount: 0,
-              deathLettersTotal: 0,
-              cpuPercent: 8,
-              memoryUsedMB: 72,
-              memoryLimitMB: 2048,
-            },
-          },
-        ],
-    virtualActors: isLive
-      ? []
-      : [
-          {
-            id: 'service/bootstrap-probe',
-            kind: 'service',
-            name: 'bootstrap-probe',
-            status: 'ACTIVE',
-            ownerNodeId: seedNodeId,
-            generation: 1,
-            snapshotBytes: 256,
-            messageCount: 12,
-            visitedDataCenters: ['dc-primary'],
-            stateSummary: '初始虚拟 Actor 探针',
-            lastActiveAt: now,
-          },
-        ],
-    activeFlights: [],
-    packets: [],
-    coordination: {
-      enabled: true,
-      term: isLive ? 0 : 1,
-      leaderNodeId: isLive ? 0 : 1,
-      commitIndex: isLive ? 0 : 12,
-      appliedIndex: isLive ? 0 : 12,
-      configurationVersion: isLive ? 0 : 1,
-      joint: false,
-      quorumHealthy: isLive ? null : true,
-      heartbeatIntervalMs: isLive ? null : 100,
-      electionMinMs: isLive ? null : 1000,
-      electionMaxMs: isLive ? null : 2000,
-      members: isLive
-        ? []
-        : [
-            {
-              nodeId: 1,
-              address: '10.16.50.11:9100',
-              dataCenter: 'dc-primary',
-              role: 'LEADER',
-              isVoter: true,
-              matchIndex: 12,
-              online: true,
-            },
-          ],
-      replacement: null,
-    },
-    storeRecords: isLive
-      ? []
-      : [
-          {
-            namespace: 'system',
-            key: 'cluster/created',
-            value: JSON.stringify({ name: input.name, mode: input.mode }),
-            revision: 'simulation:1',
-            sizeBytes: 48,
-            updatedAt: now,
-          },
-        ],
-    events: [
-      {
-        id: `evt-new-${now}`,
-        timestamp: now,
-        type: 'ClusterMembersChangedEvent',
-        severity: 'info',
-        summary: `集群 ${input.displayName || input.name} 已注册 (${isLive ? 'LIVE' : 'DEMO'})`,
-        detail: `入口=${endpointUrl} · 权限=${input.accessMode}`,
-      },
-    ],
-    metricsHistory: isLive
-      ? []
-      : [
-          {
-            timestamp: now - 4000,
-            internalActorProcessedPerSec: 210,
-            remotingEnvelopsPerSec: 120,
-            remotingBytesPerSec: 48000,
-            aliveActors: 18,
-            pendingEnvelops: 0,
-            deathLettersDelta: 0,
-            coordinationLatencyMs: 4.5,
-          },
-          {
-            timestamp: now - 2000,
-            internalActorProcessedPerSec: 280,
-            remotingEnvelopsPerSec: 160,
-            remotingBytesPerSec: 64000,
-            aliveActors: 24,
-            pendingEnvelops: 1,
-            deathLettersDelta: 0,
-            coordinationLatencyMs: 5.1,
-          },
-        ],
-  };
+ const endpointUrl = input.endpointUrl.trim() || '/api/v1';
+ return {
+  id: explicitId ?? `cluster-${Date.now().toString(36)}`, name: input.name, displayName: input.displayName || input.name,
+  description: input.description || '通过 Vivid Admin Gateway 接入的集群', environment: input.environment,
+  gateway:{mode:'live',accessMode:'readonly',status:'connecting',endpointUrl,wsUrl:input.wsUrl?.trim() || deriveWsUrlFromHttp(endpointUrl),tlsVerified:false,pollIntervalMs:5000},
+  settings:{gossipIntervalMs:0,probeTimeoutMs:0,reachabilityTtlMs:0,memberRetentionMs:0,rebalanceIntervalMs:0,failureTimeoutMs:0},
+  snapshotRevision:0,nodes:[],virtualActors:[],activeFlights:[],packets:[],storeRecords:[],events:[],metricsHistory:[],
+  coordination:{enabled:false,term:0,leaderNodeId:0,commitIndex:0,appliedIndex:0,configurationVersion:0,joint:false,quorumHealthy:null,heartbeatIntervalMs:null,electionMinMs:null,electionMaxMs:null,members:[],replacement:null},
+ };
+}
+function initialClusters(): ManagedCluster[] {
+ const configured=createLivePresetClusters();
+ return configured.length ? configured : [buildClusterFromInput({name:'vivid',displayName:'待连接集群',description:'配置真实 Admin Gateway 后开始观测',environment:'production',mode:'live',accessMode:'readonly',endpointUrl:'/api/v1'},'cluster-default')];
 }
 
 const ConsoleContext = createContext<ConsoleContextValue | null>(null);
@@ -323,21 +111,18 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     isAuthenticated,
     gatewayToken,
     gatewayAccessMode,
+    verifiedEndpoint,
   } = useAuth();
   const builtInIds = useMemo(
     () =>
       new Set(
-        hasConfiguredLiveClusters()
-          ? getConfiguredLiveClusterIds()
-          : ['cluster-primary', 'cluster-secondary']
+        hasConfiguredLiveClusters() ? getConfiguredLiveClusterIds() : ['cluster-default']
       ),
     []
   );
 
   const [clusters, setClusters] = useState<ManagedCluster[]>(() => {
-    const defaults = hasConfiguredLiveClusters()
-      ? createLivePresetClusters()
-      : createInitialClusters();
+    const defaults = initialClusters();
     const defaultIds = new Set(defaults.map((c) => c.id));
     const bookmarks = loadSavedClusterBookmarks()
       .filter((b) => !defaultIds.has(b.id))
@@ -347,24 +132,19 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
 
   const [activeClusterId, setActiveClusterIdState] = useState<string>(() => {
     const saved = loadSavedActiveClusterId();
-    const defaults = hasConfiguredLiveClusters()
-      ? createLivePresetClusters()
-      : createInitialClusters();
+    const defaults = initialClusters();
     const bookmarks = loadSavedClusterBookmarks();
     const knownIds = new Set([...defaults.map((c) => c.id), ...bookmarks.map((b) => b.id)]);
     if (saved && knownIds.has(saved)) return saved;
     return defaults[0]?.id ?? 'cluster-primary';
   });
   const [activeView, setActiveView] = useState<ConsoleViewId>('topology');
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(() =>
-    hasConfiguredLiveClusters() ? null : 'node-east-w1-d210'
-  );
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [theme, setTheme] = useState<ThemeMode>(() => loadSavedTheme());
   const [isPaused, setIsPaused] = useState(false);
   const [simSpeed, setSimSpeed] = useState(1);
   const [layers, setLayers] = useState<LayerVisibility>(DEFAULT_LAYERS);
   const [addClusterOpen, setAddClusterOpen] = useState(false);
-  const [joinNodeOpen, setJoinNodeOpen] = useState(false);
 
   const flowHandlersRef = useRef(new Set<LiveFlowHandler>());
 
@@ -423,40 +203,17 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Discrete simulation state tick (~6Hz; all continuous motion runs at 60/120fps in TopologyFluidEngine)
-  useEffect(() => {
-    if (isPaused) return;
-    let last = performance.now();
-    const timer = window.setInterval(() => {
-      const nowPerf = performance.now();
-      const dtSec = Math.min(0.3, ((nowPerf - last) / 1000) * simSpeed);
-      last = nowPerf;
-      const epochNow = Date.now();
-      setClusters((prev) =>
-        prev.map((c) =>
-          c.gateway.mode === 'live'
-            ? c
-            : c.id === activeClusterId
-              ? stepClusterSimulation(c, dtSec, epochNow)
-              : stepClusterSimulation(c, dtSec * 0.25, epochNow)
-        )
-      );
-    }, 150);
-    return () => window.clearInterval(timer);
-  }, [isPaused, simSpeed, activeClusterId]);
-
   const activeCluster = useMemo(
     () => clusters.find((c) => c.id === activeClusterId) ?? clusters[0],
     [clusters, activeClusterId]
   );
 
-  // Auto-select first live node when active cluster populates or switches
+  // Selection belongs to the user. Snapshot updates may clear a vanished node,
+  // but must never replace an explicit blank selection with the first member.
   useEffect(() => {
-    if (activeCluster.nodes.length === 0) return;
-    setSelectedNodeId((prev) => {
-      if (prev && activeCluster.nodes.some((n) => n.id === prev)) return prev;
-      return activeCluster.nodes[0]?.id ?? null;
-    });
+    setSelectedNodeId(previous =>
+      previous && activeCluster.nodes.some(node => node.id === previous) ? previous : null
+    );
   }, [activeCluster.id, activeCluster.nodes]);
 
   // Background lightweight snapshot polling for OTHER live clusters (for Fleet Overview & Switcher)
@@ -497,6 +254,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
                         status: 'connected',
                         lastError: undefined,
                         lastSyncedAt: Date.now(),
+                        authenticationRequired: false,
                       },
                     }
                   : c
@@ -508,7 +266,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
             setClusters((prev) =>
               prev.map((c) =>
                 c.id === t.id
-                  ? { ...c, gateway: { ...c.gateway, status: 'disconnected', lastError: message } }
+                  ? { ...c, gateway: { ...c.gateway, status: 'disconnected', lastError: message, authenticationRequired: err instanceof Error && err.name === 'GatewayAuthenticationRequired' } }
                   : c
               )
             );
@@ -553,6 +311,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
                     status: 'connected',
                     lastError: undefined,
                     lastSyncedAt: Date.now(),
+                        authenticationRequired: false,
                   },
                 }
               : c
@@ -564,7 +323,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
         setClusters((prev) =>
           prev.map((c) =>
             c.id === targetId
-              ? { ...c, gateway: { ...c.gateway, status: 'disconnected', lastError: message } }
+              ? { ...c, gateway: { ...c.gateway, status: 'disconnected', lastError: message, authenticationRequired: err instanceof Error && err.name === 'GatewayAuthenticationRequired' } }
               : c
           )
         );
@@ -580,7 +339,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
         for (const flow of frame.flows ?? []) {
           if (!Number.isFinite(flow.rate) || flow.rate <= 0) continue;
           for (const handler of flowHandlersRef.current) {
-            handler(flow.fromNodeId, flow.toNodeId, flow.kind, flow.rate);
+            handler(flow.fromNodeId, flow.toNodeId, flow.kind, flow.rate, flow);
           }
         }
         return;
@@ -605,7 +364,8 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
                   }
                 : c.coordination,
               storeRecords: Array.isArray(frame.storeRecords) ? frame.storeRecords : c.storeRecords,
-              gateway: { ...c.gateway, status: 'connected', lastSyncedAt: Date.now(), lastError: undefined },
+              gateway: { ...c.gateway, status: 'connected', lastSyncedAt: Date.now(),
+                        authenticationRequired: false, lastError: undefined },
             };
           }
           if (frame.type === 'event') {
@@ -657,7 +417,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
         );
       },
       onFrame: handleFrame,
-    });
+    }, activeEndpoint);
     wsClient.connect();
 
     return () => {
@@ -672,18 +432,21 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     if (!isLiveAuthMode) return;
     setClusters((prev) =>
       prev.map((c) => {
-        if (!builtInIds.has(c.id)) return c;
+        const matches = c.gateway.endpointUrl.replace(/\/$/,'') === verifiedEndpoint;
+        const clearPrivateState = c.gateway.authToken && (!matches || !gatewayToken);
         return {
           ...c,
+          ...(clearPrivateState ? {nodes:[],virtualActors:[],events:[],storeRecords:[],metricsHistory:[],activeFlights:[],packets:[],localNodeId:undefined} : {}),
           gateway: {
             ...c.gateway,
-            authToken: gatewayToken ?? undefined,
-            accessMode: isAuthenticated && gatewayAccessMode === 'admin' ? 'admin' : 'readonly',
+            ...(clearPrivateState ? {authenticationRequired:true,status:'connecting' as const} : {}),
+            authToken: matches ? gatewayToken ?? undefined : undefined,
+            accessMode: matches && isAuthenticated && gatewayAccessMode === 'admin' ? 'admin' : 'readonly',
           },
         };
       })
     );
-  }, [isLiveAuthMode, isAuthenticated, gatewayToken, gatewayAccessMode, builtInIds]);
+  }, [isLiveAuthMode, isAuthenticated, gatewayToken, gatewayAccessMode, verifiedEndpoint]);
 
   const isReadOnly =
     activeCluster.gateway.accessMode === 'readonly' ||
@@ -707,12 +470,12 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const toggleAccessMode = useCallback(() => {
-    if (isLiveAuthMode && !isAuthenticated) return;
+    if (!isAuthenticated || gatewayAccessMode !== 'admin' || activeCluster.gateway.endpointUrl.replace(/\/$/,'') !== verifiedEndpoint) return;
     updateActive((c) => {
       const nextMode: ClusterAccessMode = c.gateway.accessMode === 'admin' ? 'readonly' : 'admin';
       return { ...c, gateway: { ...c.gateway, accessMode: nextMode } };
     });
-  }, [isLiveAuthMode, isAuthenticated, updateActive]);
+  }, [isAuthenticated, gatewayAccessMode, activeCluster.gateway.endpointUrl, verifiedEndpoint, updateActive]);
 
   const togglePaused = useCallback(() => setIsPaused((p) => !p), []);
 
@@ -725,7 +488,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     setClusters((prev) => [newCluster, ...prev]);
     setActiveClusterIdState(newCluster.id);
     saveActiveClusterId(newCluster.id);
-    setSelectedNodeId(newCluster.nodes[0]?.id ?? null);
+    setSelectedNodeId(null);
     setActiveView('topology');
   }, []);
 
@@ -745,14 +508,6 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     [activeCluster.id]
   );
 
-  const joinNode = useCallback(
-    (input: NewNodeInput) => {
-      if (isReadOnly) return;
-      updateActive((c) => joinNewWorkerNode(c, input));
-    },
-    [isReadOnly, updateActive]
-  );
-
   const drainNode = useCallback(
     (nodeId: string) => {
       if (isReadOnly) {
@@ -765,48 +520,8 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
         void liveGatewayAdapter.drainNode(activeCluster, nodeId);
         return;
       }
-      updateActive((c) => startGracefulDrain(c, nodeId));
     },
     [isReadOnly, activeCluster, updateActive, recordAudit]
-  );
-
-  const crashNode = useCallback(
-    (nodeId: string) => {
-      if (isReadOnly || activeCluster.gateway.mode === 'live') return;
-      const node = activeCluster.nodes.find((n) => n.id === nodeId);
-      recordAudit('node.simulate_crash', `${activeCluster.name}/${node?.name ?? nodeId}`, 'allowed', '仿真注入节点失联故障');
-      updateActive((c) => simulateNodeCrash(c, nodeId));
-    },
-    [isReadOnly, activeCluster.gateway.mode, activeCluster.name, activeCluster.nodes, updateActive, recordAudit]
-  );
-
-  const recoverNode = useCallback(
-    (nodeId: string) => {
-      if (isReadOnly || activeCluster.gateway.mode === 'live') return;
-      updateActive((c) => recoverNodeConnection(c, nodeId));
-    },
-    [isReadOnly, activeCluster.gateway.mode, updateActive]
-  );
-
-  const purgeRemoved = useCallback(() => {
-    if (isReadOnly) return;
-    updateActive((c) => purgeRemovedNodes(c));
-  }, [isReadOnly, updateActive]);
-
-  const invokeActor = useCallback(
-    (actorId: string) => {
-      if (isReadOnly) return;
-      updateActive((c) => invokeVirtualActorCall(c, actorId));
-    },
-    [isReadOnly, updateActive]
-  );
-
-  const migrateActor = useCallback(
-    (actorId: string, targetNodeId?: string) => {
-      if (isReadOnly) return;
-      updateActive((c) => triggerManualMigration(c, actorId, 'rebalance', targetNodeId));
-    },
-    [isReadOnly, updateActive]
   );
 
   const promoteLearner = useCallback(
@@ -820,7 +535,6 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
         void liveGatewayAdapter.promoteLearner(activeCluster, coordinationNodeId);
         return;
       }
-      updateActive((c) => promoteLearnerToVoter(c, coordinationNodeId));
     },
     [isReadOnly, can, activeCluster, updateActive, recordAudit]
   );
@@ -844,7 +558,6 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
         });
         return;
       }
-      updateActive((c) => upsertClusterStoreKey(c, namespace, key, value));
     },
     [isReadOnly, can, activeCluster, updateActive, recordAudit]
   );
@@ -868,27 +581,9 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
         );
         return;
       }
-      updateActive((c) => deleteClusterStoreKey(c, namespace, key));
     },
     [isReadOnly, can, activeCluster, updateActive, recordAudit]
   );
-
-  const runScenario = useCallback(
-    (scenario: ScenarioId) => {
-      if (isReadOnly || activeCluster.gateway.mode === 'live') return;
-      updateActive((c) => executeScenario(c, scenario));
-    },
-    [isReadOnly, activeCluster.gateway.mode, updateActive]
-  );
-
-  const resetClusterDemo = useCallback(() => {
-    const fresh = createInitialClusters();
-    const bookmarks = loadSavedClusterBookmarks().map((b) => buildClusterFromInput(b, b.id));
-    setClusters([...bookmarks, ...fresh]);
-    setActiveClusterIdState(fresh[0].id);
-    saveActiveClusterId(fresh[0].id);
-    setSelectedNodeId('node-east-w1-d210');
-  }, []);
 
   const value = useMemo<ConsoleContextValue>(
     () => ({
@@ -903,7 +598,6 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
       simSpeed,
       layers,
       addClusterOpen,
-      joinNodeOpen,
       setActiveClusterId,
       setActiveView,
       setSelectedNodeId,
@@ -913,22 +607,13 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
       setSimSpeed,
       toggleLayer,
       setAddClusterOpen,
-      setJoinNodeOpen,
       registerLiveFlowHandler,
       addCluster,
       removeCluster,
-      joinNode,
       drainNode,
-      crashNode,
-      recoverNode,
-      purgeRemoved,
-      invokeActor,
-      migrateActor,
       promoteLearner,
       upsertStore,
       deleteStore,
-      runScenario,
-      resetClusterDemo,
     }),
     [
       clusters,
@@ -941,7 +626,6 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
       simSpeed,
       layers,
       addClusterOpen,
-      joinNodeOpen,
       setActiveClusterId,
       toggleTheme,
       toggleAccessMode,
@@ -950,18 +634,10 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
       registerLiveFlowHandler,
       addCluster,
       removeCluster,
-      joinNode,
       drainNode,
-      crashNode,
-      recoverNode,
-      purgeRemoved,
-      invokeActor,
-      migrateActor,
       promoteLearner,
       upsertStore,
       deleteStore,
-      runScenario,
-      resetClusterDemo,
     ]
   );
 

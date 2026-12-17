@@ -9,6 +9,7 @@ import {
   drawFluidRibbons,
   drawMeshEdges,
   drawNodes,
+  drawNodeStateNotices,
   drawVirtualActorFlightLabels,
   drawVirtualActorFlights,
   getCanvasPalette,
@@ -88,8 +89,8 @@ export function TopologyCanvas() {
 
   // Connect live WebSocket EdgeFlowDelta frames directly into the 60fps fluid engine
   useEffect(() => {
-    return registerLiveFlowHandler((from, to, kind, rate) => {
-      fluidEngineRef.current.ingestLiveFlow(from, to, kind, rate);
+    return registerLiveFlowHandler((from, to, kind, rate, visual) => {
+      fluidEngineRef.current.ingestLiveFlow(from, to, kind, rate, visual);
     });
   }, [registerLiveFlowHandler]);
 
@@ -155,9 +156,10 @@ export function TopologyCanvas() {
         targetLayout,
         dtSec,
         reducedMotion || pausedRef.current,
-        speedRef.current
+        speedRef.current,
+        reducedMotion
       );
-      const smoothLayout = engine.getSmoothedLayout(targetLayout);
+      const smoothLayout = engine.getSmoothedLayout(targetLayout, true);
 
       ctx.save();
       ctx.scale(dpr, dpr);
@@ -198,6 +200,7 @@ export function TopologyCanvas() {
         reducedMotion,
         palette
       );
+      drawNodeStateNotices(ctx, engine, smoothLayout, palette);
       drawVirtualActorFlightLabels(ctx, cluster.activeFlights, smoothLayout, fieldCenter, engine, currentLayers, palette);
 
       ctx.restore();

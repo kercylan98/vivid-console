@@ -46,7 +46,7 @@ export function loadSavedClusterBookmarks(): SavedClusterBookmark[] {
     const raw = window.localStorage.getItem(STORAGE_CLUSTERS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as SavedClusterBookmark[]) : [];
+    return Array.isArray(parsed) ? (parsed as SavedClusterBookmark[]).filter(b => b.mode === 'live' && typeof b.endpointUrl === 'string').map(({authToken: _token,...bookmark})=>bookmark) : [];
   } catch {
     return [];
   }
@@ -67,7 +67,6 @@ export function saveCustomClusters(clusters: ManagedCluster[], builtInIds: Reado
         accessMode: c.gateway.accessMode,
         endpointUrl: c.gateway.endpointUrl,
         wsUrl: c.gateway.wsUrl,
-        authToken: c.gateway.authToken,
       }));
     window.localStorage.setItem(STORAGE_CLUSTERS_KEY, JSON.stringify(custom));
   } catch {

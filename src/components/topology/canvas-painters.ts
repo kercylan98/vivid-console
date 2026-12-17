@@ -64,6 +64,8 @@ export function getCanvasPalette(theme: ThemeMode): PaletteTokens {
       error: '#dc2626',
       removed: '#64748b',
       packets: {
+        connection: '#7c3aed',
+        telemetry: '#64748b',
         gossip: '#0d9488',
         raft: '#b45309',
         business: '#2563eb',
@@ -99,6 +101,8 @@ export function getCanvasPalette(theme: ThemeMode): PaletteTokens {
     error: '#ef4444',
     removed: '#64748b',
     packets: {
+      connection: '#a78bfa',
+      telemetry: '#94a3b8',
       gossip: '#2dd4bf',
       raft: '#e8c547',
       business: '#38bdf8',
@@ -300,19 +304,21 @@ export function drawFluidRibbons(
   layers: LayerVisibility,
   palette: PaletteTokens
 ) {
+  const labels: {key: string; text: string; x: number; y: number; color: string; alpha: number; priority: number}[] = [];
   for (const r of ribbons) {
     if (!layers[r.kind]) continue;
     const from = layout.nodes.get(r.fromNodeId);
     const to = layout.nodes.get(r.toNodeId);
     if (!from || !to) continue;
 
-    const headT = Math.min(1, r.progress);
-    const tailT = Math.max(0, r.progress - r.tailSpan);
+    const interrupted = r.outcome === 'failed' || r.outcome === 'closed';
+    const headT = Math.min(1, r.progress) * (interrupted ? 0.68 : 1);
+    const tailT = Math.max(0, headT - r.tailSpan);
     if (headT - tailT < 0.008) continue;
 
     // Ride the exact same curved highway as the conduit, shifted onto a clean one-way lane
     const laneArc = computeEdgeArcOffset(from, to, center, 1);
-    const color = palette.packets[r.kind];
+    const color = r.outcome === 'failed' ? palette.error : r.outcome === 'closed' ? palette.leaving : palette.packets[r.kind];
     const samples = 16;
     const pts: Point2D[] = [];
     for (let i = 0; i <= samples; i++) {
@@ -327,6 +333,7 @@ export function drawFluidRibbons(
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+    if (interrupted) ctx.setLineDash([5, 4]);
 
     const grad = ctx.createLinearGradient(tailPt.x, tailPt.y, headPt.x, headPt.y);
     grad.addColorStop(0, 'rgba(0,0,0,0)');
@@ -363,8 +370,44 @@ export function drawFluidRibbons(
       ctx.fill();
     }
 
+    if (interrupted && r.progress > 0.65) {
+      ctx.setLineDash([]);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(headPt.x - 4, headPt.y - 4); ctx.lineTo(headPt.x + 4, headPt.y + 4);
+      ctx.moveTo(headPt.x + 4, headPt.y - 4); ctx.lineTo(headPt.x - 4, headPt.y + 4);
+      ctx.stroke();
+    }
+    if (r.label && r.progress > 0.28 && r.progress < 0.9) {
+      labels.push({
+        key: `${r.fromNodeId}|${r.toNodeId}|${r.kind}|${r.label}|${r.outcome}`,
+        text: r.label + (r.oneShot && (r.count ?? 0) > 1 ? ` ×${r.count}` : ''),
+        x: headPt.x, y: headPt.y - 15, color,
+        alpha: Math.min(1, (r.progress - 0.28) * 12, (0.9 - r.progress) * 12),
+        priority: interrupted ? 3 : r.oneShot ? 2 : r.kind === 'business' ? 1 : 0,
+      });
+    }
     ctx.restore();
   }
+  // Prioritize faults and connection changes; avoid repeated labels obscuring nodes.
+  const keys = new Set<string>();
+  const boxes: {left: number; top: number; right: number; bottom: number}[] = [];
+  ctx.save();
+  ctx.font = '500 9px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const label of labels.sort((a, b) => b.priority - a.priority || b.alpha - a.alpha)) {
+    if (keys.has(label.key)) continue;
+    const width = ctx.measureText(label.text).width + 12;
+    const box = {left: label.x - width / 2, right: label.x + width / 2, top: label.y - 8, bottom: label.y + 8};
+    if (boxes.some(other => box.left < other.right + 4 && box.right > other.left - 4 && box.top < other.bottom + 3 && box.bottom > other.top - 3)) continue;
+    keys.add(label.key); boxes.push(box);
+    ctx.globalAlpha = label.alpha;
+    drawRoundedRect(ctx, box.left, box.top, width, 16, 4);
+    ctx.fillStyle = palette.pillBg; ctx.fill();
+    ctx.fillStyle = label.color; ctx.fillText(label.text, label.x, label.y);
+  }
+  ctx.restore();
 }
 
 export function drawArrivalRipples(
@@ -547,88 +590,19 @@ export function drawNodes(
     const isSelected = node.id === selectedNodeId;
     const isHovered = node.id === hoveredNodeId;
     const hostedActors = actorsByNode.get(node.id) ?? [];
-    const smoothDrain = fluidEngine.getSmoothedDrain(node.id, node.drainProgress);
-    const smoothFence = fluidEngine.getSmoothedFence(node.id, node.fenceProgress);
+    const smoothDrain = fluidEngine.getSmoothedDrain(node.id, node.drainProgress ?? 0);
+    const smoothFence = fluidEngine.getSmoothedFence(node.id, node.fenceProgress ?? 0);
 
     ctx.save();
-    if (node.status === 'REMOVED') {
-      ctx.globalAlpha = 0.38;
-    }
+    ctx.globalAlpha *= fluidEngine.getNodeOpacity(node.id);
+    const visualStates = fluidEngine.getNodeVisualStates(node);
+    const statusColor = blendNodeAccent(visualStates, palette);
 
-    const statusColor = resolveNodeAccent(node, palette);
-
-    // 1. State-specific smooth continuous aura & orbital telemetry rings
-    if (!reducedMotion) {
-      if (node.status === 'UP' && node.reachability !== 'UNREACHABLE' && node.coordinationKind === 'leader') {
-        const pulse = (timeSec * 0.42) % 1;
-        const eased = 1 - Math.pow(1 - pulse, 3);
-        ctx.beginPath();
-        ctx.arc(x, y, radius + 5 + eased * 22, 0, Math.PI * 2);
-        ctx.strokeStyle = palette.gold;
-        ctx.globalAlpha = (1 - pulse) * 0.32;
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.rotate(timeSec * 0.28);
-        ctx.beginPath();
-        ctx.arc(0, 0, radius + 5.5, 0, Math.PI * 2);
-        ctx.strokeStyle = palette.gold;
-        ctx.setLineDash([14, 7]);
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-        ctx.restore();
-      } else if (node.status === 'JOINING') {
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.rotate(-timeSec * 1.15);
-        ctx.beginPath();
-        ctx.arc(0, 0, radius + 7, 0, Math.PI * 2);
-        ctx.strokeStyle = palette.joining;
-        ctx.setLineDash([10, 6]);
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        ctx.restore();
-      } else if (node.status === 'LEAVING' || node.status === 'EXITING') {
-        const wave = (timeSec * 0.65) % 1;
-        const eased = 1 - Math.pow(1 - wave, 2);
-        ctx.beginPath();
-        ctx.arc(x, y, radius + 5 + eased * 22, 0, Math.PI * 2);
-        ctx.strokeStyle = palette.leaving;
-        ctx.globalAlpha = (1 - wave) * 0.42;
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-      } else if (node.reachability === 'UNREACHABLE' && node.status === 'UP') {
-        const alertWave = (timeSec * 0.85) % 1;
-        const eased = 1 - Math.pow(1 - alertWave, 2);
-        ctx.beginPath();
-        ctx.arc(x, y, radius + 4 + eased * 18, 0, Math.PI * 2);
-        ctx.strokeStyle = palette.error;
-        ctx.globalAlpha = (1 - alertWave) * 0.5;
-        ctx.lineWidth = 1.8;
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-      }
-    }
-
-    // 2. Smooth 60fps interpolated drain / fencing progress arc
-    if (node.status === 'LEAVING' || node.status === 'EXITING') {
-      ctx.beginPath();
-      ctx.arc(x, y, radius + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * smoothDrain);
-      ctx.strokeStyle = palette.leaving;
-      ctx.lineWidth = 2.8;
-      ctx.lineCap = 'round';
-      ctx.stroke();
-    } else if (node.reachability === 'UNREACHABLE' && smoothFence > 0 && node.status === 'UP') {
-      ctx.beginPath();
-      ctx.arc(x, y, radius + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * smoothFence);
-      ctx.strokeStyle = palette.error;
-      ctx.lineWidth = 2.8;
-      ctx.lineCap = 'round';
-      ctx.stroke();
+    for (const state of visualStates) {
+      ctx.save();
+      ctx.globalAlpha *= state.weight;
+      drawNodeStateAura(ctx, state.node, x, y, radius, smoothDrain, smoothFence, timeSec, reducedMotion, palette);
+      ctx.restore();
     }
 
     // 3. Selection / Hover precision reticle
@@ -656,7 +630,12 @@ export function drawNodes(
     ctx.setLineDash([]);
 
     // 5. Inner role glyph
-    drawNodeRoleGlyph(ctx, node, x, y, statusColor, palette);
+    for (const state of visualStates) {
+      ctx.save();
+      ctx.globalAlpha *= state.weight;
+      drawNodeRoleGlyph(ctx, state.node, x, y, resolveNodeAccent(state.node, palette), palette);
+      ctx.restore();
+    }
 
     // 6. Smooth orbiting Virtual Actor indicators
     if (hostedActors.length > 0 && node.status !== 'REMOVED') {
@@ -699,9 +678,9 @@ export function drawNodes(
     if (node.status !== 'UP' || node.reachability === 'UNREACHABLE') {
       const stateText =
         node.reachability === 'UNREACHABLE' && node.status === 'UP'
-          ? `UNREACHABLE ${Math.round(smoothFence * 100)}%`
+          ? 'UNREACHABLE'
           : node.status === 'LEAVING' || node.status === 'EXITING'
-            ? `${node.status} ${Math.round(smoothDrain * 100)}%`
+            ? node.status
             : node.status;
       ctx.font = '600 9px "JetBrains Mono", monospace';
       const tw = ctx.measureText(stateText).width + 10;
@@ -718,6 +697,116 @@ export function drawNodes(
 
     ctx.restore();
   }
+}
+
+export function drawNodeStateNotices(ctx: CanvasRenderingContext2D, engine: TopologyFluidEngine, layout: TopologyLayout, palette: PaletteTokens) {
+  for (const notice of engine.getNodeNotices()) {
+    const position = layout.nodes.get(notice.nodeId);
+    if (!position) continue;
+    const alpha = Math.min(1, notice.progress * 10, (1 - notice.progress) * 5);
+    const color = notice.severity === 'error' ? palette.error : notice.severity === 'warning' ? palette.leaving : notice.severity === 'success' ? palette.up : palette.joining;
+    ctx.save();
+    ctx.globalAlpha = alpha * engine.getNodeOpacity(notice.nodeId);
+    ctx.font = '600 9px "JetBrains Mono", monospace';
+    const width = ctx.measureText(notice.text).width + 14;
+    const y = position.y - position.radius - 45;
+    drawRoundedRect(ctx, position.x - width / 2, y, width, 19, 5);
+    ctx.fillStyle = palette.pillBg; ctx.fill();
+    ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(notice.text, position.x, y + 9.5);
+    ctx.restore();
+  }
+}
+
+function drawNodeStateAura(ctx: CanvasRenderingContext2D, node: ClusterNode, x: number, y: number, radius: number, smoothDrain: number, smoothFence: number, timeSec: number, reducedMotion: boolean, palette: PaletteTokens) {
+  const baseAlpha = ctx.globalAlpha;
+    // 1. State-specific smooth continuous aura & orbital telemetry rings
+    if (!reducedMotion) {
+      if (node.status === 'UP' && node.reachability !== 'UNREACHABLE' && node.coordinationKind === 'leader') {
+        const pulse = (timeSec * 0.42) % 1;
+        const eased = 1 - Math.pow(1 - pulse, 3);
+        ctx.beginPath();
+        ctx.arc(x, y, radius + 5 + eased * 22, 0, Math.PI * 2);
+        ctx.strokeStyle = palette.gold;
+        ctx.globalAlpha *= (1 - pulse) * 0.32;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.globalAlpha = baseAlpha;
+
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(timeSec * 0.28);
+        ctx.beginPath();
+        ctx.arc(0, 0, radius + 5.5, 0, Math.PI * 2);
+        ctx.strokeStyle = palette.gold;
+        ctx.setLineDash([14, 7]);
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.restore();
+      } else if (node.status === 'JOINING') {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(-timeSec * 1.15);
+        ctx.beginPath();
+        ctx.arc(0, 0, radius + 7, 0, Math.PI * 2);
+        ctx.strokeStyle = palette.joining;
+        ctx.setLineDash([10, 6]);
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+      } else if (node.status === 'LEAVING' || node.status === 'EXITING') {
+        const wave = (timeSec * 0.65) % 1;
+        const eased = 1 - Math.pow(1 - wave, 2);
+        ctx.beginPath();
+        ctx.arc(x, y, radius + 5 + eased * 22, 0, Math.PI * 2);
+        ctx.strokeStyle = palette.leaving;
+        ctx.globalAlpha *= (1 - wave) * 0.42;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.globalAlpha = baseAlpha;
+      } else if (node.reachability === 'UNREACHABLE' && node.status === 'UP') {
+        const alertWave = (timeSec * 0.85) % 1;
+        const eased = 1 - Math.pow(1 - alertWave, 2);
+        ctx.beginPath();
+        ctx.arc(x, y, radius + 4 + eased * 18, 0, Math.PI * 2);
+        ctx.strokeStyle = palette.error;
+        ctx.globalAlpha *= (1 - alertWave) * 0.5;
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        ctx.globalAlpha = baseAlpha;
+      }
+    }
+
+    // Only draw progress arcs when runtime supplied an actual measurement.
+    if (node.drainProgress != null && (node.status === 'LEAVING' || node.status === 'EXITING')) {
+      ctx.beginPath();
+      ctx.arc(x, y, radius + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * smoothDrain);
+      ctx.strokeStyle = palette.leaving;
+      ctx.lineWidth = 2.8;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+    } else if (node.fenceProgress != null && node.reachability === 'UNREACHABLE' && smoothFence > 0 && node.status === 'UP') {
+      ctx.beginPath();
+      ctx.arc(x, y, radius + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * smoothFence);
+      ctx.strokeStyle = palette.error;
+      ctx.lineWidth = 2.8;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+    }
+
+
+}
+
+function blendNodeAccent(states: readonly {node: ClusterNode; weight: number}[], palette: PaletteTokens): string {
+  const channels = [0, 0, 0];
+  let total = 0;
+  for (const state of states) {
+    const color = resolveNodeAccent(state.node, palette).slice(1);
+    total += state.weight;
+    for (let channel = 0; channel < 3; channel++) channels[channel] += parseInt(color.slice(channel * 2, channel * 2 + 2), 16) * state.weight;
+  }
+  return `rgb(${channels.map(value => Math.round(value / Math.max(total, 0.001))).join(',')})`;
 }
 
 function resolveNodeAccent(node: ClusterNode, palette: PaletteTokens): string {

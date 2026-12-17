@@ -8,6 +8,7 @@ RUN apk add --no-cache git ca-certificates
 COPY go.mod go.sum* ./
 COPY gateway ./gateway
 COPY deploy/cmd ./deploy/cmd
+COPY deploy/workload ./deploy/workload
 
 RUN go mod tidy && \
     CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/vivid-node ./deploy/cmd/vivid-node

@@ -75,6 +75,12 @@ func (o *ObserverActor) acceptSnapshot(snap vivid.ClusterSnapshot, eventType, su
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
+	previous := map[string]NodeDTO{}
+	if o.snapshot != nil && o.localID == snap.LocalID() {
+		for _, node := range mapSnapshotMembers(o.snapshot) {
+			previous[node.ID] = node
+		}
+	}
 	if o.localID != snap.LocalID() {
 		o.localID = snap.LocalID()
 		o.revision = snap.Revision()
@@ -96,6 +102,31 @@ func (o *ObserverActor) acceptSnapshot(snap vivid.ClusterSnapshot, eventType, su
 	}
 
 	if eventType != "" {
+		for _, node := range mapSnapshotMembers(snap) {
+			before, existed := previous[node.ID]
+			if !existed || before.Status != node.Status {
+				summary := fmt.Sprintf("%s：首次观测 %s", node.Address, node.Status)
+				if existed {
+					summary = fmt.Sprintf("%s：%s → %s", node.Address, before.Status, node.Status)
+				}
+				severity := "info"
+				if node.Status == "UP" {
+					severity = "success"
+				} else if node.Status == "LEAVING" || node.Status == "EXITING" || node.Status == "REMOVED" {
+					severity = "warning"
+				}
+				o.nodeEventLocked("NodeLifecycleChangedEvent", node, summary, severity)
+			}
+			if existed && before.Reachability != node.Reachability {
+				severity := "info"
+				if node.Reachability == "UNREACHABLE" {
+					severity = "error"
+				} else if node.Reachability == "REACHABLE" {
+					severity = "success"
+				}
+				o.nodeEventLocked("NodeReachabilityChangedEvent", node, fmt.Sprintf("%s：%s → %s", node.Address, before.Reachability, node.Reachability), severity)
+			}
+		}
 		o.eventSeq++
 		evt := EventDTO{
 			ID:        fmt.Sprintf("evt-%d-%d", time.Now().UnixMilli(), o.eventSeq),
@@ -131,7 +162,28 @@ func (o *ObserverActor) Unsubscribe(ch chan StreamFrame) {
 func (o *ObserverActor) PublishFrame(frame StreamFrame) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if frame.Type == "event" && frame.Event != nil {
+		for _, event := range o.events {
+			if event.ID == frame.Event.ID {
+				return
+			}
+		}
+		o.events = append([]EventDTO{*frame.Event}, o.events...)
+		if len(o.events) > 80 {
+			o.events = o.events[:80]
+		}
+	}
 	o.broadcastLocked(frame)
+}
+
+func (o *ObserverActor) nodeEventLocked(kind string, node NodeDTO, summary, severity string) {
+	o.eventSeq++
+	event := EventDTO{ID: fmt.Sprintf("node-%s-%d-%d", o.localID, o.revision, o.eventSeq), Timestamp: time.Now().UnixMilli(), Type: kind, Severity: severity, SourceNode: o.localID, TargetNode: node.ID, Summary: summary, Detail: fmt.Sprintf("来源=网关本地 ClusterSnapshot · InstanceID=%s · Revision=%d；成员变化不是网络报文计数", node.ID, o.revision)}
+	o.events = append([]EventDTO{event}, o.events...)
+	if len(o.events) > 80 {
+		o.events = o.events[:80]
+	}
+	o.broadcastLocked(StreamFrame{Type: "event", Event: &event})
 }
 
 func (o *ObserverActor) broadcastLocked(frame StreamFrame) {

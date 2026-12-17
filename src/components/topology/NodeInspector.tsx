@@ -1,10 +1,7 @@
 import { hasNodeRate } from '@/utils/telemetry';
 import {
   ArrowRightLeft,
-  Flame,
   Lock,
-  RotateCcw,
-  Send,
   Server,
   X,
 } from 'lucide-react';
@@ -26,10 +23,6 @@ export function NodeInspector() {
     isReadOnly,
     setSelectedNodeId,
     drainNode,
-    crashNode,
-    recoverNode,
-    invokeActor,
-    migrateActor,
   } = useConsole();
 
   const node = activeCluster.nodes.find((n) => n.id === selectedNodeId);
@@ -40,10 +33,7 @@ export function NodeInspector() {
   const coordMeta = COORDINATION_KIND_META[node.coordinationKind];
   const hostedActors = activeCluster.virtualActors.filter((va) => va.ownerNodeId === node.id);
 
-  const isLive = activeCluster.gateway.mode === 'live';
   const canDrain = !isReadOnly && node.status === 'UP' && node.reachability !== 'UNREACHABLE';
-  const canCrash = !isReadOnly && !isLive && node.status === 'UP' && node.reachability !== 'UNREACHABLE';
-  const canRecover = !isReadOnly && !isLive && (node.status === 'REMOVED' || node.reachability === 'UNREACHABLE');
 
   return (
     <aside
@@ -111,14 +101,16 @@ export function NodeInspector() {
           >
             <div className="flex items-center justify-between font-medium" style={{ color: 'var(--status-leaving)' }}>
               <span>{node.status === 'LEAVING' ? '正在排空虚拟 Actor 并重定向流量' : 'Gossip 视图收尾退出中'}</span>
-              <span className="font-mono-tabular">{Math.round(node.drainProgress * 100)}%</span>
+              <span className="font-mono-tabular">{node.drainProgress == null ? '进度未观测' : `${Math.round(node.drainProgress * 100)}%`}</span>
             </div>
-            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-black/20">
-              <div
-                className="h-full rounded-full transition-all duration-150"
-                style={{ width: `${Math.round(node.drainProgress * 100)}%`, backgroundColor: 'var(--status-leaving)' }}
-              />
-            </div>
+            {node.drainProgress != null && (
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-black/20">
+                <div
+                  className="h-full rounded-full transition-all duration-150"
+                  style={{ width: `${Math.round(node.drainProgress * 100)}%`, backgroundColor: 'var(--status-leaving)' }}
+                />
+              </div>
+            )}
           </div>
         )}
 
@@ -131,20 +123,17 @@ export function NodeInspector() {
             }}
           >
             <div className="flex items-center justify-between font-medium" style={{ color: 'var(--status-error)' }}>
-              <span>FailureTimeout 会话封禁倒计时</span>
-              <span className="font-mono-tabular">{Math.round(node.fenceProgress * 100)}%</span>
+              <span>会话封禁观测</span>
+              <span className="font-mono-tabular">{node.fenceProgress == null ? '未观测' : `${Math.round(node.fenceProgress * 100)}%`}</span>
             </div>
-            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-black/20">
-              <div
-                className="h-full rounded-full transition-all duration-150"
-                style={{ width: `${Math.round(node.fenceProgress * 100)}%`, backgroundColor: 'var(--status-error)' }}
-              />
-            </div>
+            <p className="mt-1.5 text-[11px] leading-relaxed" style={{color: 'var(--text-secondary)'}}>
+              当前只确认网关探测失联。会话封禁由调用方对续约版本连续观察并经多数派复核后触发；框架未公开该观察窗口，无法提供统一倒计时。实际请求失败与恢复见事件记录。
+            </p>
           </div>
         )}
 
         {/* Direct operational actions */}
-        <div className="grid grid-cols-2 gap-2">
+        <div className="flex">
           <Button
             size="sm"
             variant="warning"
@@ -154,26 +143,6 @@ export function NodeInspector() {
           >
             优雅排空退出
           </Button>
-          <Button
-            size="sm"
-            variant="danger"
-            disabled={!canCrash}
-            icon={<Flame className="h-3.5 w-3.5" />}
-            onClick={() => crashNode(node.id)}
-          >
-            模拟节点失联
-          </Button>
-          {canRecover && (
-            <Button
-              size="sm"
-              variant="primary"
-              className="col-span-2"
-              icon={<RotateCcw className="h-3.5 w-3.5" />}
-              onClick={() => recoverNode(node.id)}
-            >
-              重新上线加入集群
-            </Button>
-          )}
         </div>
 
         {/* Metadata table */}
@@ -197,11 +166,11 @@ export function NodeInspector() {
             Remoting 与运行时负载
           </h4>
           <div className="grid grid-cols-2 gap-2">
-            <StatBox label="内部 Actor 处理" value={!hasNodeRate(node, activeCluster.gateway.mode === 'live') ? '未观测' : `${node.runtime.internalActorProcessedPerSec} msg/s`} />
+            <StatBox label="内部 Actor 处理" value={!hasNodeRate(node, activeCluster.gateway.mode === 'live', Date.now(), activeCluster.gateway.pollIntervalMs) ? '未观测' : `${node.runtime.internalActorProcessedPerSec} msg/s`} />
             <StatBox label="存活 Actor" value={String(node.runtime.aliveActors)} />
             <StatBox
               label="入/出站信封速率"
-              value={!hasNodeRate(node, activeCluster.gateway.mode === 'live') ? '未观测' : `${node.remoting.envelopsRecvPerSec}/${node.remoting.envelopsSentPerSec}/s`}
+              value={!hasNodeRate(node, activeCluster.gateway.mode === 'live', Date.now(), activeCluster.gateway.pollIntervalMs) ? '未观测' : `${node.remoting.envelopsRecvPerSec}/${node.remoting.envelopsSentPerSec}/s`}
             />
             <StatBox
               label="Go 堆 / 资源限额"
@@ -260,26 +229,7 @@ export function NodeInspector() {
                     <p className="mt-1 truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>
                       {va.stateSummary}
                     </p>
-                    <div className="mt-2 flex items-center gap-1.5">
-                      <Button
-                        size="xs"
-                        variant="secondary"
-                        disabled={isReadOnly || va.status !== 'ACTIVE'}
-                        icon={<Send className="h-3 w-3" />}
-                        onClick={() => invokeActor(va.id)}
-                      >
-                        触发 Ask
-                      </Button>
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        disabled={isReadOnly || va.status !== 'ACTIVE'}
-                        icon={<ArrowRightLeft className="h-3 w-3" />}
-                        onClick={() => migrateActor(va.id)}
-                      >
-                        迁徙至他节点
-                      </Button>
-                    </div>
+
                   </div>
                 );
               })}

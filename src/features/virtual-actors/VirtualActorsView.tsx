@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowRightLeft, Box, Network, Send } from 'lucide-react';
+import { ArrowRightLeft, Box, Network } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { DataTable, type DataColumn } from '@/components/ui/DataTable';
@@ -14,9 +14,6 @@ import { formatBytes, formatCompactNumber, formatRelativeTime } from '@/utils/fo
 export function VirtualActorsView() {
   const {
     activeCluster,
-    isReadOnly,
-    invokeActor,
-    migrateActor,
     setSelectedNodeId,
     setActiveView,
   } = useConsole();
@@ -143,33 +140,7 @@ export function VirtualActorsView() {
         </div>
       ),
     },
-    {
-      key: 'actions',
-      header: '操作',
-      align: 'right',
-      render: (va) => (
-        <div className="flex items-center justify-end gap-1">
-          <Button
-            size="xs"
-            variant="secondary"
-            disabled={isReadOnly || va.status === 'MIGRATING' || va.status === 'FENCING'}
-            icon={<Send className="h-3 w-3" />}
-            onClick={() => invokeActor(va.id)}
-          >
-            {va.status === 'PASSIVATED' ? '唤醒' : 'Ask'}
-          </Button>
-          <Button
-            size="xs"
-            variant="warning"
-            disabled={isReadOnly || va.status !== 'ACTIVE'}
-            icon={<ArrowRightLeft className="h-3 w-3" />}
-            onClick={() => migrateActor(va.id)}
-          >
-            迁徙
-          </Button>
-        </div>
-      ),
-    },
+
   ];
 
   return (

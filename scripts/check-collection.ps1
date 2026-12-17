@@ -46,7 +46,7 @@ try {
             $network += $_.nodes_after[$i].EnvelopsSent - $_.nodes_before[$i].EnvelopsSent
             $business += $_.nodes_after[$i].BusinessRequestsTotal - $_.nodes_before[$i].BusinessRequestsTotal
         }
-        [pscustomobject]@{ Mode = $_.mode; Seconds = $_.seconds; Polls = $_.polls; InternalActorProcessed = $internal; NetworkEnvelopesSent = $network; DemoBusinessRequests = $business }
+        [pscustomobject]@{ Mode = $_.mode; Seconds = $_.seconds; Polls = $_.polls; InternalActorProcessed = $internal; NetworkEnvelopesSent = $network; DeploymentProbeRequests = $business }
     } | Format-Table -AutoSize
     $sourceAfter = Get-SourceFingerprint $repo
     $coreAfter = $(if ($CoreRepository) { Get-SourceFingerprint $CoreRepository } else { $null })

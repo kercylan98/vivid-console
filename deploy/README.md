@@ -1,80 +1,70 @@
-# Docker 多集群与全栈部署指南 (`deploy/`)
+# Vivid 集群和 Console 部署
 
-本仓库提供两种开箱即用的 Docker Compose 部署模式：
+控制台只连接真实 Gateway，未接入时保持空状态。公开只读是服务端访问策略；集群内的观测、选举、持久化和节点生命周期都是真实运行结果。
 
-## 1. 全栈一键启动（推荐本地体验或独立自托管）
+## 启动
 
-在仓库根目录执行，同时拉起 **前端控制台 + Caddy 反代（`http://localhost:8080`）** 以及 **2 套真实隔离的 Vivid Go 集群（共 8 个节点容器）**：
+仓库根目录的 `docker compose up -d --build` 启动前端、Caddy 和两套隔离集群。已有静态站点时运行：
 
-```bash
-# 公开只读模式（默认，适合对外展示）
-docker compose up -d --build
-
-# 开启服务端鉴权运维模式（浏览器点击「管理员登录」输入该 Token）
-VIVID_GATEWAY_MODE=admin VIVID_GATEWAY_ADMIN_TOKEN="vvd_adm_your_strong_secret" \
-  docker compose up -d --build
-```
-
-## 2. 仅启动后端多集群网关（配合已有 Nginx / Caddy 静态站点）
-
-适合将前端托管在 CDN / Caddy 静态目录（例如 `anywhere.ltd/vivid/console/`），仅在服务器后台运行 Vivid Go 集群：
-
-```bash
+```sh
 docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
-启动后宿主机本地回环端口：
-- `vivid-primary`（3 机房 `dc-east`/`dc-west`/`dc-south`，5 节点，3 Raft Voter + 2 Worker）：`http://127.0.0.1:19443/api/v1`
-- `vivid-edge`（2 机房 `dc-ap`/`dc-eu`，3 节点，3 Raft Voter）：`http://127.0.0.1:19444/api/v1`
+基础节点为 primary 三副本加两台 Worker、edge 三副本，共八台。网关分别只绑定宿主机 `127.0.0.1:19443` 和 `127.0.0.1:19444`。Compose 配置的每容器 96 MiB、0.25 CPU 和日志轮转是资源上限，不是实测业务容量。
 
-所有 8 个容器均配置了硬资源上限（`mem_limit: 96m`、`cpus: 0.25`、`pids_limit: 128`、日志轮转 `5m × 2`）。这些是部署限制，不是本版本的内存实测结果。
+## 访问控制
 
-## 3. 实时故障与弹性演练命令
+默认 `VIVID_GATEWAY_MODE=readonly`，允许匿名读取，所有写操作被服务端拒绝。管理部署设置：
 
-```bash
-# 1. 优雅排空退出（SIGTERM -> DrainVirtualActors -> LEAVING -> EXITING -> REMOVED）
-docker compose -f deploy/docker-compose.yml stop worker-east-01
-
-# 2. 模拟断电失联（SIGKILL -> UNREACHABLE -> FailureTimeout 会话封禁 -> 快照跨节点接管）
-docker compose -f deploy/docker-compose.yml kill worker-west-01
-
-# 3. 节点重新上线加入集群
-docker compose -f deploy/docker-compose.yml start worker-east-01 worker-west-01
+```sh
+VIVID_GATEWAY_MODE=admin VIVID_GATEWAY_ADMIN_TOKEN='<server-secret>' docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
-## 4. 接入业务数据分片
+此时所有快照、流和管理接口均需登录；`/health` 仅提供健康和访问策略发现。没有凭据时管理节点拒绝启动。浏览器通过 `/auth/me` 验证身份、角色和集群范围后，只在内存中保存令牌。只读网关即使管理员登录也不能写入。管理令牌从服务端环境读取，切勿写进 `VITE_*`、前端构建产物、Git 或浏览器持久存储。
 
-默认 Compose 用于演示控制组与 Actor 集群，不代表已经启用业务数据分片。`vivid-node` 可通过 `VIVID_SHARDING_OPTIONS` 接收 Vivid 原生 `ClusterShardingOptions` JSON；参与节点需使用一致的分片目录、地域与存储策略，并分别设置本地 `NodeID`、`Path` 及创建/恢复选项。例：
+需要多个角色或范围时，节点支持 `VIVID_GATEWAY_TOKENS_FILE=/run/secrets/gateway-tokens.json`。文件通过只读挂载传入；Compose 自定义 override 中为相应网关设置挂载和环境变量。格式为：
 
 ```json
-{"Shards":[{"Voters":[1,2,3],"MinDataCenters":2},{"Voters":[1,2,3],"MinDataCenters":2}],"DataCenters":{"1":"dc-east","2":"dc-west","3":"dc-south","4":"dc-east"},"NodeID":1,"Path":"/data/shards","Create":true}
+{
+  "<operator-secret>": {"username":"operator","role":"operator","clusterScopes":["vivid-primary"]},
+  "<viewer-secret>": {"username":"viewer","role":"viewer","clusterScopes":["vivid-edge"]}
+}
 ```
 
-所有初始成员地址仍由 `VIVID_COORD_MEMBERS` 声明。`Create:true` 仅用于首次创建，恢复已有数据时须按 Vivid 的恢复规则设置；不得通过更改分片数量或目录来搬迁持久化数据。已启用分片的节点网关会自动公开目录与本地观察，前端「协调与存储」页面可直接使用。
+角色为 `super_admin`、`operator`、`viewer`，集群名显式列出，只有 `"*"` 代表全部；空范围不会放行。账号和凭据的发放、轮换、吊销由部署方身份系统负责。文件修改后重启相应节点生效，已建立的 WebSocket 随节点重启关闭。通用 Gateway 可通过 `Config.Tokens` 接入应用自己的身份来源。
 
-允许 Console 准备新成员时，还需配置 `VIVID_SHARD_ADMISSION_NODES="4=node-4:9100"`，格式与 `VIVID_COORD_MEMBERS` 相同。运行在管理模式且具备对应权限后，页面才允许单次发送管理命令。该清单限制节点 ID 与广告地址，不等于授予投票权；成员仍须通过准备、启动、接纳和完整角色变更流程。部署程序输出不包含凭据的分片动作审计日志，审计日志的留存由部署方配置。
+## 真实观测
 
-分片运维接口只面向当前网关的本地副本。若其不是所选分片 Leader，请切换到目标节点网关，不要反复提交相同写请求。结果未知时先读取准备进度与配置核对，故障期间仍遵循各分片的多数派边界。
+`VIVID_TELEMETRY_ENABLED` 默认为 `true`；`VIVID_TELEMETRY_INTERVAL` 默认为 `1600ms`，支持 `100ms..1m`。跨节点采集并行执行，无法采集的节点不会使其他节点逐个排队超时。首次、重启和过期样本保留未知状态。内部 Actor 计数包含遥测和框架消息，不作为业务 TPS。
 
-## 5. 主动采集与演示业务
+多数派状态来自有超时预算的 `admin.Check`，返回检查时刻、Term、Index 和有效期。未配置检查、检查取消或证据过期显示未验证；明确不可用显示失败。Leader 或 Gossip 可达不能代替多数派读取证据。Term 1 是正常初始任期。
 
-默认只开启遥测，不自动发送演示业务或写入初始共享存储记录。环境变量独立配置：
+流光展示实际采集请求与回复、采集失败尝试、成功部署探测对应的逻辑请求与回复，以及节点真实收到的 Remoting 连接建立、断开、连接失败和发送失败事件。红色中断线表示失败，橙色表示断开，不产生成功到达效果。节点加入、离开、失联和恢复由实际成员快照变化生成提示，不伪造成网络报文。未埋点的 Gossip/Raft/迁移流量保持未知，不用随机节点或计数推算。没有流光不能证明网络没有消息。
 
-| 变量 | 默认值 | 行为 |
-| --- | --- | --- |
-| `VIVID_TELEMETRY_ENABLED` | `true` | 周期向各节点采集计数、查询跟踪身份与键；设为 `false` 停止后台主动采集 |
-| `VIVID_TELEMETRY_INTERVAL` | `1600ms` | 非重叠采集间隔，接受 `100ms..1m`，实际窗口按节点采样时间计算 |
-| `VIVID_DEMO_TRAFFIC_ENABLED` | `false` | 显式启用演示 Virtual Actor 请求和初始共享存储写入 |
-| `VIVID_DEMO_TRAFFIC_INTERVAL` | `900ms` | 演示请求间隔，接受 `100ms..1m`，不重发结果未知的同一请求 |
+## 可选部署探测应用
 
-关闭主动采集不关闭 Gossip、共识、浏览器 HTTP/WS 或用户显式诊断请求；这些仍可能产生内部消息和网络流量。遥测本身同样会增加运行时与 Remoting 计数。
+`deploy/workload` 与通用 `gateway` 独立，默认关闭：
 
-`internalActorProcessedPerSec` 表示全部内部 Actor 处理速率，不能作为业务 TPS。`businessRequestsPerSec` 仅统计 `demo.virtualTick` 处理入口收到的请求，包含保存失败的尝试；未埋点业务不能由总消息量推算。节点窗口、有效速率节点数和采样覆盖随响应返回；首次采样、重启回退与未观测指标不冒充零。没有按边、按协议计数时，`edge_flow.observation` 为 `unknown`，不展示随机 Raft/Gossip/业务动画。
-
-三模式本地 TCP/WAL 核对：
-
-```powershell
-./scripts/check-collection.ps1 -OutputDirectory C:/Temp/vivid-console-collection
+```sh
+VIVID_DEPLOYMENT_WORKLOAD_ENABLED=true docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
-输出原始计数、采样窗口与业务确认；它不读取或验证已部署站点，不代表持续负载验收。CLI 单测使用 400ms 采集、200ms 演示间隔和每模式约 3 秒，区别于默认部署间隔。
+所有节点注册 `deployment-probe` Provider，网关按 `VIVID_DEPLOYMENT_WORKLOAD_INTERVAL`（默认 `900ms`）发送实际请求，三个名字为 `cluster`、`region-a`、`region-b`。它们通过 `VirtualRef(kind,name)` 保持集群唯一性，保存真实 Raft 状态后才回复。指标范围为 `deployment.probe`，统计处理尝试，不等于成功提交速率。界面累计值是最后收到的成功应答。它们不是订单、房间或会话业务。控制台不插入样例共享存储键。
+
+## 定时加入、退出和故障
+
+[独立演练服务说明](rehearsal/README.md) 包含安装、暂停、随机频率和恢复日志。`rehearsal` Compose profile 仅声明两台临时 Worker；启动普通栈不会启用演练。控制器可以同时扰动多台 Worker，以及不同集群的副本。同一个三副本组保留至少两名投票者，健康条件不满足时跳过故障。演练使用正常停止、容器重建、进程重启、SIGKILL 和暂停/恢复，不删除任何业务数据卷。
+
+## 验证
+
+```sh
+go test ./...
+go vet ./...
+python3 -m unittest discover -s deploy/rehearsal -v
+pnpm run test:telemetry
+pnpm run test:shards
+pnpm run test:auth
+pnpm build
+```
+
+Go 集成用例使用真实 TCP、WAL 和多调用者验证同一逻辑 Actor 只有一个归属、代次一致、状态累计一致，并关闭多数投票者确认检查不可用。`scripts/check-collection.ps1` 额外比较空载关闭采集、空载开启采集、开启实际探测请求三种模式，输出原始窗口、计数和错误；它不是业务容量测试。

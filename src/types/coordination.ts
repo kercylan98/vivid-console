@@ -37,6 +37,7 @@ export interface CoordinationState {
   configurationVersion: number;
   joint: boolean;
   quorumHealthy: boolean | null;
+  quorumCheck?: { state: string; checkedAt: number; validForMs: number; term: number; index: number; error?: string };
   heartbeatIntervalMs: number | null;
   electionMinMs: number | null;
   electionMaxMs: number | null;

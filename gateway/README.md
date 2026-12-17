@@ -62,7 +62,7 @@ func main() {
 		Admin:              admin,
 		Observer:           observer,
 		AccessMode:         gateway.AccessModeAdmin, // 公开展示时使用 gateway.AccessModeReadOnly
-		AllowAnonymousRead: true,                    // 匿名访客仅获 viewer 只读，携带有效 Token 升级为管理员
+		AllowAnonymousRead: false,                   // admin 模式始终要求服务端认证
 		Tokens: map[string]gateway.Principal{
 			"replace-with-strong-secret": {
 				Username:      "admin",
@@ -88,7 +88,7 @@ func main() {
 
 ## 完整多节点聚合参考实现
 
-如需查看如何通过跨节点 `@console-agent` Actor 采集各节点 `pkg/metrics`、调用 `admin.LookupOwnership` 追踪虚拟 Actor、预序列化 `CachedSnapshot` 及带范围的指标样本；当前未埋点按边流量，不推算 `edge_flow` 流光，请直接参考 [deploy/cmd/vivid-node/main.go](../deploy/cmd/vivid-node/main.go)。
+如需查看如何通过跨节点 `@console-agent` Actor 采集各节点 `pkg/metrics`、调用 `admin.LookupOwnership` 追踪虚拟 Actor、预序列化 `CachedSnapshot` 及带范围的指标样本；参考节点按实际采集请求/回复及失败尝试、成功部署探测的逻辑请求/回复与原生 Remoting 事件生成 `telemetry`/`business`/`connection` 流光，并通过 `admin.Check` 补充一次多数派读取证据；不推算 Raft/Gossip 流量，请直接参考 [deploy/cmd/vivid-node/main.go](../deploy/cmd/vivid-node/main.go)。
 
 ## 数据分片管理
 
@@ -108,4 +108,7 @@ OnShardAction: func(event gateway.ShardActionAudit) {
 
 分片准备请求支持 `dataCenter`，无需预声明未来节点。管理者显式启动并接纳目标后，原持久化替换意图继续追平和联合变更。界面可只读查询迁移计划与本机退出条件；检查不执行排空或停止，也不提供后续修改授权。
 
-指标与演示业务的开关、窗口及空载验证见 [部署指南](../deploy/README.md#5-主动采集与演示业务)。内部 Actor 消息总量含采集开销，不能作为业务 TPS；未观测数据保持未知。
+指标与可选部署探测应用的配置、窗口及空载验证见 [部署指南](../deploy/README.md)。内部 Actor 消息总量含采集开销，不能作为业务 TPS；未观测数据保持未知。
+
+
+生产访问策略：公开读取必须显式设置 `AccessModeReadOnly` 和 `AllowAnonymousRead: true`。管理模式始终要求有效服务端令牌，空配置拒绝访问。`Principal.ClusterScopes` 空列表不授予权限；显式 `"*"` 才代表全部集群。HTTP 与 WebSocket 在返回数据或升级连接前都校验角色及当前集群范围。`/health` 可匿名读取访问策略，不能据此访问快照或写入；浏览器 UI 模式不授予权限。管理模式登录访客不能回退到匿名身份。通用 Gateway 不生成业务请求、不创建业务 Actor，也不签发本地账号或令牌。

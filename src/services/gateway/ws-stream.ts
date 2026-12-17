@@ -21,11 +21,14 @@ export class VividGatewayStreamClient {
   private readonly url: string;
   private readonly callbacks: GatewayStreamCallbacks;
 
-  constructor(endpointOrWsUrl: string, authToken: string | undefined, callbacks: GatewayStreamCallbacks) {
+  constructor(endpointOrWsUrl: string, authToken: string | undefined, callbacks: GatewayStreamCallbacks, verifiedEndpoint?: string) {
     const baseWs = endpointOrWsUrl.startsWith('ws')
       ? endpointOrWsUrl
       : deriveWsUrlFromHttp(endpointOrWsUrl);
-    if (authToken && baseWs) {
+    const verifiedWs = verifiedEndpoint ? deriveWsUrlFromHttp(verifiedEndpoint) : '';
+    if (authToken && baseWs && baseWs !== verifiedWs) {
+      this.url = '';
+    } else if (authToken && baseWs) {
       const sep = baseWs.includes('?') ? '&' : '?';
       this.url = `${baseWs}${sep}token=${encodeURIComponent(authToken)}`;
     } else {

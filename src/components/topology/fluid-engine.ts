@@ -1,9 +1,32 @@
+import type { ClusterNode } from '@/types/cluster';
 import type { ManagedCluster } from '@/types/console';
-import type { PacketKind } from '@/types/telemetry';
+import type { FlowVisual, PacketKind } from '@/types/telemetry';
 import type { MigrationReason } from '@/types/virtual-actor';
-import type { Point2D, TopologyLayout } from '@/utils/geometry';
+import type { Point2D, PositionedNode, TopologyLayout } from '@/utils/geometry';
 
-export interface FluidRibbon {
+export interface NodeStateNotice {
+  nodeId: string;
+  text: string;
+  severity: 'info' | 'success' | 'warning' | 'error';
+  progress: number;
+}
+
+export interface NodeVisualState {
+  node: ClusterNode;
+  weight: number;
+}
+
+interface NodeAppearance {
+  states: Map<string, NodeVisualState>;
+  opacity: number;
+  radius: number;
+  last: PositionedNode;
+}
+
+const nodeVisualKey = (node: ClusterNode) =>
+  `${node.status}|${node.reachability}|${node.coordinationKind}|${node.coordinationNodeId ?? ''}`;
+
+export interface FluidRibbon extends FlowVisual {
   id: number;
   kind: PacketKind;
   fromNodeId: string;
@@ -42,7 +65,7 @@ export interface FluidMigrationBeam {
   targetProgress: number;
 }
 
-export interface EdgeFlowHint {
+export interface EdgeFlowHint extends FlowVisual {
   fromNodeId: string;
   toNodeId: string;
   kind: PacketKind;
@@ -59,8 +82,11 @@ export interface EdgeFlowHint {
  */
 export class TopologyFluidEngine {
   private seq = 1;
+  private nodeNotices = new Map<string, NodeStateNotice>();
+  private seenEventIds = new Set<string>();
   private ribbons: FluidRibbon[] = [];
   private ripples: NodePulseRipple[] = [];
+  private nodeAppearances = new Map<string, NodeAppearance>();
   private nodePositions = new Map<string, Point2D>();
   private nodeDrainLerp = new Map<string, number>();
   private nodeFenceLerp = new Map<string, number>();
@@ -69,17 +95,14 @@ export class TopologyFluidEngine {
   private edgeGlow = new Map<string, { intensity: number; kind: PacketKind }>();
   private liveFlowHints: EdgeFlowHint[] = [];
   private seenPacketIds = new Set<string>();
-  private emitCarry: Record<PacketKind, number> = {
-    gossip: 0,
-    raft: 0,
-    business: 0,
-    migration: 0,
-    fence: 0,
-  };
+
 
   reset() {
+    this.nodeNotices.clear();
+    this.seenEventIds.clear();
     this.ribbons = [];
     this.ripples = [];
+    this.nodeAppearances.clear();
     this.nodePositions.clear();
     this.nodeDrainLerp.clear();
     this.nodeFenceLerp.clear();
@@ -93,23 +116,33 @@ export class TopologyFluidEngine {
   /**
    * Injects real-time aggregated EdgeFlowDelta frames received from a Live WebSocket gateway.
    */
-  ingestLiveFlow(fromNodeId: string, toNodeId: string, kind: PacketKind, rate: number) {
+  ingestLiveFlow(fromNodeId: string, toNodeId: string, kind: PacketKind, rate: number, visual: FlowVisual = {}) {
     if (!Number.isFinite(rate) || rate <= 0) return;
     const now = performance.now();
-    this.liveFlowHints.push({
+    if (!visual.oneShot && visual.outcome !== 'failed' && visual.outcome !== 'closed') {
+      this.liveFlowHints = this.liveFlowHints.filter(h => !(h.fromNodeId === fromNodeId && h.toNodeId === toNodeId && h.kind === kind && h.label === visual.label));
+      this.liveFlowHints.push({
+      ...visual,
       fromNodeId,
       toNodeId,
       kind,
       rate,
       expiresAt: now + 2400,
-    });
-    if (this.ribbons.length < 22) {
-      this.spawnRibbon(kind, fromNodeId, toNodeId);
+      });
+    }
+    if (visual.oneShot && this.ribbons.length >= 48) {
+      const background = this.ribbons.findIndex(ribbon => !ribbon.oneShot);
+      if (background >= 0) this.ribbons.splice(background, 1);
+    }
+    if (this.ribbons.length < 22 || visual.oneShot || visual.outcome === 'failed') {
+      this.spawnRibbon(kind, fromNodeId, toNodeId, visual);
     }
     if (this.liveFlowHints.length > 96) {
       this.liveFlowHints = this.liveFlowHints.slice(-64);
     }
   }
+
+  getNodeNotices(): readonly NodeStateNotice[] { return [...this.nodeNotices.values()]; }
 
   getRibbons(): readonly FluidRibbon[] {
     return this.ribbons;
@@ -124,12 +157,17 @@ export class TopologyFluidEngine {
     return this.edgeGlow.get(key);
   }
 
-  getSmoothedLayout(target: TopologyLayout): TopologyLayout {
+  getSmoothedLayout(target: TopologyLayout, includeDeparting = false): TopologyLayout {
     const smoothedNodes = new Map(target.nodes);
     for (const [id, targetPos] of target.nodes.entries()) {
       const current = this.nodePositions.get(id);
       if (current) {
-        smoothedNodes.set(id, { ...targetPos, x: current.x, y: current.y });
+        smoothedNodes.set(id, { ...targetPos, x: current.x, y: current.y, radius: this.nodeAppearances.get(id)?.radius ?? targetPos.radius });
+      }
+    }
+    if (includeDeparting) {
+      for (const [id, appearance] of this.nodeAppearances) {
+        if (!target.nodes.has(id)) smoothedNodes.set(id, appearance.last);
       }
     }
     return { nodes: smoothedNodes, regions: target.regions };
@@ -141,6 +179,14 @@ export class TopologyFluidEngine {
 
   getSmoothedFence(nodeId: string, fallback: number): number {
     return this.nodeFenceLerp.get(nodeId) ?? fallback;
+  }
+
+  getNodeOpacity(nodeId: string): number {
+    return this.nodeAppearances.get(nodeId)?.opacity ?? 1;
+  }
+
+  getNodeVisualStates(node: ClusterNode): readonly NodeVisualState[] {
+    return [...(this.nodeAppearances.get(node.id)?.states.values() ?? [{node, weight: 1}])];
   }
 
   getNodeScale(nodeId: string): number {
@@ -159,10 +205,12 @@ export class TopologyFluidEngine {
     kind: PacketKind,
     fromNodeId: string,
     toNodeId: string,
-    opts?: { speed?: number; arcOffset?: number; tailSpan?: number; width?: number }
+    opts?: FlowVisual & { speed?: number; arcOffset?: number; tailSpan?: number; width?: number }
   ) {
     if (fromNodeId === toNodeId || this.ribbons.length >= 64) return;
     const baseSpeed: Record<PacketKind, number> = {
+      connection: 0.65,
+      telemetry: 0.72,
       gossip: 0.72,
       raft: 0.96,
       business: 0.88,
@@ -170,6 +218,8 @@ export class TopologyFluidEngine {
       fence: 0.68,
     };
     const baseTail: Record<PacketKind, number> = {
+      connection: 0.18,
+      telemetry: 0.22,
       gossip: 0.22,
       raft: 0.26,
       business: 0.28,
@@ -177,6 +227,8 @@ export class TopologyFluidEngine {
       fence: 0.20,
     };
     const baseWidth: Record<PacketKind, number> = {
+      connection: 2.6,
+      telemetry: 1.8,
       gossip: 1.8,
       raft: 2.2,
       business: 2.3,
@@ -186,6 +238,10 @@ export class TopologyFluidEngine {
 
     const sign = this.seq % 2 === 0 ? 1 : -1;
     this.ribbons.push({
+      label: opts?.label,
+      outcome: opts?.outcome,
+      count: opts?.count,
+      oneShot: opts?.oneShot,
       id: this.seq++,
       kind,
       fromNodeId,
@@ -203,45 +259,86 @@ export class TopologyFluidEngine {
     targetLayout: TopologyLayout,
     dtSec: number,
     isPaused: boolean,
-    simSpeed: number
+    simSpeed: number,
+    reducedMotion = false
   ) {
     const safeDt = Math.min(0.05, Math.max(0.001, dtSec));
     const motionDt = isPaused ? 0 : safeDt * simSpeed;
 
     // 1. Exponentially smooth node coordinates, entry scales, and drain/fence progress bars
-    const posFactor = 1 - Math.exp(-9 * safeDt);
-    const valFactor = 1 - Math.exp(-7 * safeDt);
+    const posFactor = reducedMotion ? 1 : 1 - Math.exp(-9 * safeDt);
+    const valFactor = reducedMotion ? 1 : 1 - Math.exp(-5 * safeDt);
+    const stateFactor = reducedMotion ? 1 : 1 - Math.exp(-safeDt / 0.22);
 
     for (const [id, target] of targetLayout.nodes.entries()) {
       const prev = this.nodePositions.get(id);
       if (!prev) {
         this.nodePositions.set(id, { x: target.x, y: target.y });
-        this.nodeScaleLerp.set(id, target.node.status === 'JOINING' ? 0.55 : 1);
+        this.nodeScaleLerp.set(id, reducedMotion ? 1 : 0.72);
       } else {
         prev.x += (target.x - prev.x) * posFactor;
         prev.y += (target.y - prev.y) * posFactor;
       }
 
+      const key = nodeVisualKey(target.node);
+      let appearance = this.nodeAppearances.get(id);
+      if (!appearance) {
+        appearance = {states: new Map([[key, {node: target.node, weight: 1}]]), opacity: reducedMotion ? 1 : 0, radius: target.radius, last: target};
+        this.nodeAppearances.set(id, appearance);
+      }
+      if (!appearance.states.has(key)) appearance.states.set(key, {node: target.node, weight: 0});
+      for (const [stateKey, state] of appearance.states) {
+        if (stateKey === key) state.node = target.node;
+        state.weight += ((stateKey === key ? 1 : 0) - state.weight) * stateFactor;
+        if (stateKey !== key && state.weight < 0.002) appearance.states.delete(stateKey);
+      }
+      const targetOpacity = target.node.status === 'REMOVED' ? 0.35 : 1;
+      appearance.opacity += (targetOpacity - appearance.opacity) * stateFactor;
+      appearance.radius += (target.radius - appearance.radius) * valFactor;
+      appearance.last = {...target, ...this.nodePositions.get(id), radius: appearance.radius};
+
       const prevScale = this.nodeScaleLerp.get(id) ?? 1;
       const targetScale = target.node.status === 'REMOVED' ? 0.88 : 1;
       this.nodeScaleLerp.set(id, prevScale + (targetScale - prevScale) * valFactor);
 
-      const prevDrain = this.nodeDrainLerp.get(id) ?? target.node.drainProgress;
-      this.nodeDrainLerp.set(id, prevDrain + (target.node.drainProgress - prevDrain) * valFactor);
+      const prevDrain = this.nodeDrainLerp.get(id) ?? (target.node.drainProgress ?? 0);
+      this.nodeDrainLerp.set(id, prevDrain + ((target.node.drainProgress ?? 0) - prevDrain) * valFactor);
 
-      const prevFence = this.nodeFenceLerp.get(id) ?? target.node.fenceProgress;
-      this.nodeFenceLerp.set(id, prevFence + (target.node.fenceProgress - prevFence) * valFactor);
+      const prevFence = this.nodeFenceLerp.get(id) ?? (target.node.fenceProgress ?? 0);
+      this.nodeFenceLerp.set(id, prevFence + ((target.node.fenceProgress ?? 0) - prevFence) * valFactor);
     }
 
     // Prune stale node interpolation entries
     for (const id of this.nodePositions.keys()) {
       if (!targetLayout.nodes.has(id)) {
+        const appearance = this.nodeAppearances.get(id);
+        if (appearance && !reducedMotion && appearance.opacity > 0.005) {
+          appearance.opacity *= Math.exp(-safeDt / 0.18);
+          const scale = this.nodeScaleLerp.get(id) ?? 1;
+          this.nodeScaleLerp.set(id, scale + (0.65 - scale) * valFactor);
+          continue;
+        }
+        this.nodeAppearances.delete(id);
         this.nodePositions.delete(id);
         this.nodeDrainLerp.delete(id);
         this.nodeFenceLerp.delete(id);
         this.nodeScaleLerp.delete(id);
       }
     }
+
+    for (const [id, notice] of this.nodeNotices) {
+      notice.progress += safeDt / 3.6;
+      if (reducedMotion || notice.progress >= 1) this.nodeNotices.delete(id);
+    }
+    // These notices name observed lifecycle changes; they never manufacture network packets.
+    for (const event of [...(cluster.events ?? [])].reverse()) {
+      if (this.seenEventIds.has(event.id) || !event.targetNode || !targetLayout.nodes.has(event.targetNode)) continue;
+      if (event.type !== 'NodeLifecycleChangedEvent' && event.type !== 'NodeReachabilityChangedEvent') continue;
+      if (Date.now() - event.timestamp > 8000 || event.timestamp - Date.now() > 5000) continue;
+      this.seenEventIds.add(event.id);
+      if (!reducedMotion) this.nodeNotices.set(event.targetNode, {nodeId:event.targetNode, text:event.summary.split('：').slice(1).join('：') || event.summary, severity:event.severity, progress:0});
+    }
+    if (this.seenEventIds.size > 500) this.seenEventIds = new Set((cluster.events ?? []).map(event => event.id));
 
     // Smoothly extrapolate & damp Virtual Actor migration flights every single RAF frame
     const activeFlightIds = new Set<string>();
@@ -302,7 +399,7 @@ export class TopologyFluidEngine {
 
       if (r.progress >= 1 + r.tailSpan * 0.45) {
         // Spawn gentle arrival absorption ring at target node
-        if (this.ripples.length < 28) {
+        if (r.outcome !== 'failed' && r.outcome !== 'closed' && this.ripples.length < 28) {
           this.ripples.push({
             id: this.seq++,
             nodeId: r.toNodeId,
@@ -327,15 +424,11 @@ export class TopologyFluidEngine {
     }
     this.ripples = nextRipples;
 
-    // 6. Smooth continuous emitter (driven either by Live WS flow hints or Simulation state)
+    // 6. Smooth continuous emitter (driven only by measured live flow hints)
     const nowPerf = performance.now();
     this.liveFlowHints = this.liveFlowHints.filter((h) => h.expiresAt > nowPerf);
 
-    if (cluster.gateway.mode === 'live') {
-      this.emitFromLiveHints(motionDt);
-    } else {
-      this.emitFromTopologyState(cluster, motionDt);
-    }
+    this.emitFromLiveHints(motionDt);
   }
 
   private emitFromLiveHints(dt: number) {
@@ -343,86 +436,9 @@ export class TopologyFluidEngine {
       // Logarithmic mapping: 10 msg/s -> ~0.8 streams/s, 10k msg/s -> ~3.2 streams/s
       const ratePerSec = Math.min(3.5, Math.max(0.35, Math.log10(Math.max(1, hint.rate)) * 0.85));
       if (Math.random() < ratePerSec * dt) {
-        this.spawnRibbon(hint.kind, hint.fromNodeId, hint.toNodeId);
+        this.spawnRibbon(hint.kind, hint.fromNodeId, hint.toNodeId, hint);
       }
     }
   }
 
-  private emitFromTopologyState(cluster: ManagedCluster, dt: number) {
-    const healthy = cluster.nodes.filter((n) => n.status === 'UP' && n.reachability === 'REACHABLE');
-    if (healthy.length < 2) return;
-
-    const pick = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
-
-    // Steady fluid business Tell/Ask routed strictly to healthy owners (never to LEAVING/UNREACHABLE)
-    this.emitCarry.business += dt * 2.8;
-    while (this.emitCarry.business >= 1) {
-      this.emitCarry.business -= 1;
-      const activeActors = cluster.virtualActors.filter((va) => va.status === 'ACTIVE' && va.ownerNodeId);
-      const va = activeActors.length > 0 ? pick(activeActors) : null;
-      const dst = (va && healthy.find((n) => n.id === va.ownerNodeId)) || pick(healthy);
-      const callers = healthy.filter((n) => n.id !== dst.id);
-      if (callers.length > 0) {
-        this.spawnRibbon('business', pick(callers).id, dst.id);
-      }
-    }
-
-    // Smooth Gossip Ping/Pong cross-DC streams
-    this.emitCarry.gossip += dt * 1.65;
-    while (this.emitCarry.gossip >= 1) {
-      this.emitCarry.gossip -= 1;
-      const src = pick(healthy);
-      const others = healthy.filter((n) => n.id !== src.id);
-      const diffDc = others.filter((n) => n.dataCenter !== src.dataCenter);
-      const dst = pick(diffDc.length > 0 ? diffDc : others);
-      this.spawnRibbon('gossip', src.id, dst.id, { speed: 0.65, width: 1.6 });
-    }
-
-    // Synchronized Raft Leader replication beams
-    const leader = healthy.find((n) => n.coordinationKind === 'leader');
-    if (leader) {
-      this.emitCarry.raft += dt * 1.05;
-      while (this.emitCarry.raft >= 1) {
-        this.emitCarry.raft -= 1;
-        const followers = cluster.nodes.filter(
-          (n) =>
-            n.id !== leader.id &&
-            (n.coordinationKind === 'voter' || n.coordinationKind === 'learner') &&
-            n.status === 'UP' &&
-            n.reachability === 'REACHABLE'
-        );
-        for (const f of followers) {
-          this.spawnRibbon('raft', leader.id, f.id, { speed: 0.92, arcOffset: -16, width: 2.1 });
-        }
-      }
-    }
-
-    // Outbound shedding streams from LEAVING/EXITING nodes so exiting choreography looks unmistakable!
-    const leavingNodes = cluster.nodes.filter((n) => n.status === 'LEAVING' || n.status === 'EXITING');
-    if (leavingNodes.length > 0) {
-      this.emitCarry.migration += dt * 3.4;
-      while (this.emitCarry.migration >= 1) {
-        this.emitCarry.migration -= 1;
-        const lv = pick(leavingNodes);
-        const target = pick(healthy);
-        this.spawnRibbon('migration', lv.id, target.id, {
-          speed: 0.72,
-          tailSpan: 0.34,
-          width: 2.6,
-          arcOffset: 28,
-        });
-      }
-    }
-
-    // Crimson fencing probe waves toward UNREACHABLE nodes
-    const deadNodes = cluster.nodes.filter((n) => n.status === 'UP' && n.reachability === 'UNREACHABLE');
-    if (deadNodes.length > 0 && leader) {
-      this.emitCarry.fence += dt * 1.9;
-      while (this.emitCarry.fence >= 1) {
-        this.emitCarry.fence -= 1;
-        const dead = pick(deadNodes);
-        this.spawnRibbon('fence', leader.id, dead.id, { speed: 0.78, arcOffset: 0, width: 2.0 });
-      }
-    }
-  }
 }
