@@ -30,3 +30,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      - run: pnpm test:stream
+      - run: pnpm test:auth
+      - run: pnpm test:topology
+      - run: pnpm test:telemetry
+      - run: pnpm test:shards
+      - run: pnpm build

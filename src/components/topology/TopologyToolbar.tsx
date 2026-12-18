@@ -2,6 +2,7 @@ import { Pause, Play } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { PACKET_KIND_META } from '@/config/status-meta';
 import { useConsole } from '@/store/console-store';
+import { streamObservation } from '@/utils/stream';
 import type { PacketKind } from '@/types/telemetry';
 
 const PACKET_KINDS: PacketKind[] = ['gossip', 'business', 'connection', 'telemetry', 'migration', 'raft', 'fence'];
@@ -84,12 +85,12 @@ export function TopologyToolbar() {
               className="h-1.5 w-1.5 rounded-full"
               style={{
                 backgroundColor:
-                  activeCluster.gateway.status === 'connected'
+                  streamObservation(activeCluster.gateway).healthy
                     ? 'var(--status-up)'
                     : 'var(--status-leaving)',
               }}
             />
-            {activeCluster.gateway.status === 'connected' ? '实时流已同步' : '正在同步网关'}
+            {streamObservation(activeCluster.gateway).label}
           </span>
         )}
 

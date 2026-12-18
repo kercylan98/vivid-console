@@ -12,6 +12,7 @@
     "test:shards": "node scripts/test-shards.mjs",
     "test:telemetry": "node scripts/test-telemetry.mjs",
     "test:auth": "node scripts/test-auth.mjs",
+    "test:stream": "node scripts/test-stream.mjs",
     "test:topology": "node scripts/test-topology.mjs"
   },
   "dependencies": {

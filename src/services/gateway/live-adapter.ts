@@ -74,14 +74,13 @@ export class LiveVividGatewayAdapter implements ClusterGatewayClient {
     endpointUrl: string,
     authToken?: string
   ): Promise<{ ok: boolean; health?: GatewayHealthResponse; error?: string }> {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 5000);
     try {
-      const controller = new AbortController();
-      const timeout = window.setTimeout(() => controller.abort(), 5000);
       const res = await fetch(`${cleanBase(endpointUrl)}/health`, {
         headers: buildHeaders(authToken),
         signal: controller.signal,
       });
-      window.clearTimeout(timeout);
       if (!res.ok) {
         return { ok: false, error: `HTTP ${res.status} ${res.statusText}` };
       }
@@ -95,6 +94,8 @@ export class LiveVividGatewayAdapter implements ClusterGatewayClient {
             : err.message
           : '无法连接到网关';
       return { ok: false, error: message };
+    } finally {
+      window.clearTimeout(timeout);
     }
   }
 
@@ -143,36 +144,43 @@ export class LiveVividGatewayAdapter implements ClusterGatewayClient {
     endpointUrl: string,
     authToken?: string
   ): Promise<Partial<ManagedCluster>> {
-    const [res, connection] = await Promise.all([
-      fetch(`${cleanBase(endpointUrl)}/snapshot`, {
-        headers: buildHeaders(authToken),
-      }),
-      this.testConnection(endpointUrl, authToken),
-    ]);
-    if (!res.ok) {
-      if (res.status === 401) { const error = new Error('此网关需要登录，请先验证访问凭据'); error.name = 'GatewayAuthenticationRequired'; throw error; }
-      throw new Error(`Snapshot 请求失败: HTTP ${res.status}`);
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 5000);
+    try {
+      const [res, connection] = await Promise.all([
+        fetch(`${cleanBase(endpointUrl)}/snapshot`, {
+          headers: buildHeaders(authToken),
+          signal: controller.signal,
+        }),
+        this.testConnection(endpointUrl, authToken),
+      ]);
+      if (!res.ok) {
+        if (res.status === 401) { const error = new Error('此网关需要登录，请先验证访问凭据'); error.name = 'GatewayAuthenticationRequired'; throw error; }
+        throw new Error(`Snapshot 请求失败: HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as GatewaySnapshotResponse;
+      return {
+        // 本机身份来自健康接口，不能从 Leader 角色或 UNKNOWN 可达性推断。
+        localNodeId: typeof data.localNodeId === 'string' ? data.localNodeId
+          : connection.ok && typeof connection.health?.localNodeId === 'string'
+            ? connection.health.localNodeId : undefined,
+        telemetry: data.telemetry,
+        snapshotRevision: data.snapshotRevision ?? 0,
+        nodes: Array.isArray(data.nodes) ? data.nodes : [],
+        virtualActors: Array.isArray(data.virtualActors) ? data.virtualActors : [],
+        coordination: data.coordination
+          ? {
+              ...data.coordination,
+              members: Array.isArray(data.coordination.members) ? data.coordination.members : [],
+            }
+          : undefined,
+        storeRecords: Array.isArray(data.storeRecords) ? data.storeRecords : [],
+        events: Array.isArray(data.events) ? data.events : [],
+        metricsHistory: Array.isArray(data.metricsHistory) ? data.metricsHistory : [],
+      };
+    } finally {
+      window.clearTimeout(timeout);
     }
-    const data = (await res.json()) as GatewaySnapshotResponse;
-    return {
-      // 本机身份来自健康接口，不能从 Leader 角色或 UNKNOWN 可达性推断。
-      localNodeId: typeof data.localNodeId === 'string' ? data.localNodeId
-        : connection.ok && typeof connection.health?.localNodeId === 'string'
-          ? connection.health.localNodeId : undefined,
-      telemetry: data.telemetry,
-      snapshotRevision: data.snapshotRevision ?? 0,
-      nodes: Array.isArray(data.nodes) ? data.nodes : [],
-      virtualActors: Array.isArray(data.virtualActors) ? data.virtualActors : [],
-      coordination: data.coordination
-        ? {
-            ...data.coordination,
-            members: Array.isArray(data.coordination.members) ? data.coordination.members : [],
-          }
-        : undefined,
-      storeRecords: Array.isArray(data.storeRecords) ? data.storeRecords : [],
-      events: Array.isArray(data.events) ? data.events : [],
-      metricsHistory: Array.isArray(data.metricsHistory) ? data.metricsHistory : [],
-    };
   }
 
   async fetchClusterSnapshot(cluster: ManagedCluster): Promise<Partial<ManagedCluster>> {

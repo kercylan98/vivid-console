@@ -16,6 +16,7 @@ import {
 } from './canvas-painters';
 import { TopologyFluidEngine } from './fluid-engine';
 import { CoordinationNotice } from './CoordinationNotice';
+import { streamObservation } from '@/utils/stream';
 
 interface ViewportTransform {
   x: number;
@@ -59,6 +60,7 @@ export function TopologyCanvas() {
     origY: 0,
   });
   const [cursorStyle, setCursorStyle] = useState<'grab' | 'grabbing' | 'pointer'>('grab');
+  const observation = streamObservation(activeCluster.gateway);
 
   useEffect(() => {
     clusterRef.current = activeCluster;
@@ -299,6 +301,19 @@ export function TopologyCanvas() {
       />
 
       {activeCluster.coordination.enabled && activeCluster.nodes.length > 0 && <div className="pointer-events-none absolute left-3 top-3 max-w-[min(360px,75%)]"><CoordinationNotice coordination={activeCluster.coordination}/></div>}
+
+      {activeCluster.nodes.length > 0 && !observation.healthy && (
+        <div role="status" className="pointer-events-none absolute bottom-3 left-3 max-w-[min(360px,75%)] rounded-lg border px-3 py-2 text-[11px] shadow-sm backdrop-blur-md"
+          style={{ backgroundColor: 'var(--bg-overlay)', borderColor: 'var(--brand-gold)', color: 'var(--text-secondary)' }}>
+          <div className="font-semibold" style={{ color: 'var(--brand-gold)' }}>{observation.label}</div>
+          <div className="mt-1">{observation.detail}</div>
+          {activeCluster.gateway.lastFlowAt !== undefined && (
+            <div className="mt-1" style={{ color: 'var(--text-muted)' }}>
+              最近流量样本 {new Date(activeCluster.gateway.lastFlowAt).toLocaleTimeString()}
+            </div>
+          )}
+        </div>
+      )}
 
       {activeCluster.gateway.mode === 'live' && activeCluster.nodes.length === 0 && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">

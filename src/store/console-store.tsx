@@ -295,11 +295,19 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
 
     let cancelled = false;
     const targetId = activeCluster.id;
+    let baselineInFlight = false;
+    let streamSnapshotVersion = 0;
+    let lastStreamSnapshotAt = 0;
+    let streamIntervalMs = 1600;
 
     const fetchBaseline = async () => {
+      if (baselineInFlight || (lastStreamSnapshotAt > 0
+        && Date.now() - lastStreamSnapshotAt < Math.max(5000, streamIntervalMs * 3))) return;
+      baselineInFlight = true;
+      const version = streamSnapshotVersion;
       try {
         const patch = await liveGatewayAdapter.fetchSnapshotByEndpoint(activeEndpoint, activeToken);
-        if (cancelled) return;
+        if (cancelled || version !== streamSnapshotVersion) return;
         setClusters((prev) =>
           prev.map((c) =>
             c.id === targetId
@@ -308,30 +316,44 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
                   ...patch,
                   gateway: {
                     ...c.gateway,
-                    status: 'connected',
-                    lastError: undefined,
                     lastSyncedAt: Date.now(),
-                        authenticationRequired: false,
+                    authenticationRequired: false,
                   },
                 }
               : c
           )
         );
       } catch (err) {
-        if (cancelled) return;
+        if (cancelled || version !== streamSnapshotVersion) return;
         const message = err instanceof Error ? err.message : '无法连接到 Admin Gateway';
         setClusters((prev) =>
           prev.map((c) =>
             c.id === targetId
-              ? { ...c, gateway: { ...c.gateway, status: 'disconnected', lastError: message, authenticationRequired: err instanceof Error && err.name === 'GatewayAuthenticationRequired' } }
+              ? {
+                  ...c,
+                  gateway: {
+                    ...c.gateway,
+                    lastError: c.gateway.status === 'connected' ? c.gateway.lastError : c.gateway.lastError || message,
+                    authenticationRequired: err instanceof Error && err.name === 'GatewayAuthenticationRequired',
+                  },
+                }
               : c
           )
         );
+      } finally {
+        baselineInFlight = false;
       }
     };
 
     const handleFrame = (frame: GatewayStreamFrame) => {
       if (cancelled) return;
+      if (frame.type === 'snapshot_patch') {
+        streamSnapshotVersion++;
+        lastStreamSnapshotAt = Date.now();
+        if (frame.telemetry?.intervalMs && Number.isFinite(frame.telemetry.intervalMs)) {
+          streamIntervalMs = frame.telemetry.intervalMs;
+        }
+      }
 
       // High-frequency aggregated traffic frames bypass React state and feed the 60fps canvas directly
       if (frame.type === 'edge_flow') {
@@ -418,6 +440,12 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
         );
       },
       onFrame: handleFrame,
+      onFlowStatusChange: (flowStatus, lastFlowAt) => {
+        if (cancelled) return;
+        setClusters(prev => prev.map(c =>
+          c.id === targetId ? { ...c, gateway: { ...c.gateway, flowStatus, lastFlowAt } } : c
+        ));
+      },
     }, activeEndpoint);
     wsClient.connect();
 

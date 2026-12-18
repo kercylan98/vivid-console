@@ -36,7 +36,11 @@ export interface GatewayConfig {
   lastError?: string;
   authenticationRequired?: boolean;
   lastSyncedAt?: number;
+  flowStatus?: FlowStreamStatus;
+  lastFlowAt?: number;
 }
+
+export type FlowStreamStatus = 'waiting' | 'observed' | 'no_observed_traffic' | 'unknown' | 'stale' | 'disabled';
 
 export interface ClusterSettings {
   gossipIntervalMs: number;
