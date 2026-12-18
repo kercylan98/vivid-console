@@ -339,7 +339,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
         for (const flow of frame.flows ?? []) {
           if (!Number.isFinite(flow.rate) || flow.rate <= 0) continue;
           for (const handler of flowHandlersRef.current) {
-            handler(flow.fromNodeId, flow.toNodeId, flow.kind, flow.rate, flow);
+            handler(flow.fromNodeId, flow.toNodeId, flow.kind, flow.rate, { ...flow, windowMs: frame.windowMs });
           }
         }
         return;

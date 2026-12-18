@@ -15,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/kercylan98/vivid"
@@ -294,6 +293,8 @@ type peerSample struct {
 }
 
 type liveAggregator struct {
+	snapshotMu          sync.Mutex
+	coordination        gateway.CoordinationDTO
 	previousCoord       *gateway.CoordinationDTO
 	lastCoordTransition *gateway.CoordinationTransitionDTO
 	actorPreviousOwners map[string]string
@@ -383,7 +384,7 @@ func (ag *liveAggregator) trackKey(ns, key string, deleted bool) {
 }
 
 func (ag *liveAggregator) pollAllPeers(system vivid.ActorSystem, admin *clusteradmin.Client, observer *gateway.ObserverActor) {
-	_, rev, baseNodes, baseEvents := observer.LatestState()
+	_, _, baseNodes, _ := observer.LatestState()
 	totalMsgRate := 0
 	totalEnvRate := 0
 	totalBytesRate := 0
@@ -451,8 +452,8 @@ func (ag *liveAggregator) pollAllPeers(system vivid.ActorSystem, admin *clustera
 		if n.ID != localID {
 			// 真实 Ask 的请求与应答；不据此推断 Gossip / Raft 报文。
 			flows = append(flows,
-				gateway.EdgeFlowDelta{FromNodeID: localID, ToNodeID: n.ID, Kind: "telemetry", Rate: 1 / seconds, Label: "采集请求", Outcome: "ok"},
-				gateway.EdgeFlowDelta{FromNodeID: n.ID, ToNodeID: localID, Kind: "telemetry", Rate: 1 / seconds, Label: "采集应答", Outcome: "ok"})
+				gateway.EdgeFlowDelta{FromNodeID: localID, ToNodeID: n.ID, Kind: "telemetry", Rate: 1 / seconds, Label: "采集请求", Count: 1, Outcome: "ok"},
+				gateway.EdgeFlowDelta{FromNodeID: n.ID, ToNodeID: localID, Kind: "telemetry", Rate: 1 / seconds, Label: "采集应答", Count: 1, Outcome: "ok"})
 		}
 		ag.mu.Lock()
 		prev := ag.peers[n.ID]
@@ -512,6 +513,60 @@ func (ag *liveAggregator) pollAllPeers(system vivid.ActorSystem, admin *clustera
 	}
 	ag.mu.Unlock()
 
+	sample := gateway.MetricSampleDTO{
+		Timestamp: time.Now().UnixMilli(),
+		Source:    "node_counters", WindowStart: windowStart, WindowEnd: windowEnd, SampledNodes: sampledNodes, ExpectedNodes: expectedNodes, RateSampledNodes: rateNodes, BusinessScope: ag.businessScope(),
+		InternalActorProcessedPerSec: totalMsgRate,
+		RemotingEnvelopsPerSec:       totalEnvRate,
+		RemotingBytesPerSec:          totalBytesRate,
+		AliveActors:                  totalAlive,
+		PendingEnvelops:              totalPending,
+		DeathLettersDelta:            totalDead,
+	}
+
+	if rateNodes > 0 {
+		if ag.collection.Workload {
+			sample.BusinessRequestsPerSec = &totalBusiness
+		}
+		sample.AdmissionRejectedPerSec = &totalRejected
+	}
+	ag.mu.Lock()
+	ag.metricsHist = append(ag.metricsHist, sample)
+	if len(ag.metricsHist) > 30 {
+		ag.metricsHist = ag.metricsHist[len(ag.metricsHist)-30:]
+	}
+	ag.mu.Unlock()
+
+	observer.PublishFrame(gateway.StreamFrame{Type: "metrics", Sample: &sample})
+
+	for _, n := range baseNodes {
+		if count := replies[n.ID]; count > 0 && n.ID != localID {
+			flows = append(flows,
+				gateway.EdgeFlowDelta{FromNodeID: localID, ToNodeID: n.ID, Kind: "business", Rate: float64(count) / seconds, Label: "逻辑 Ask 请求", Count: count, Outcome: "ok"},
+				gateway.EdgeFlowDelta{FromNodeID: n.ID, ToNodeID: localID, Kind: "business", Rate: float64(count) / seconds, Label: "探测应答", Count: count, Outcome: "ok"})
+		}
+	}
+	observation := "no_observed_traffic"
+	if sampledNodes == 0 {
+		observation = "unknown"
+	}
+	if len(flows) > 0 {
+		observation = "observed"
+	}
+	ag.mu.Lock()
+	ag.flowObservation = observation
+	ag.mu.Unlock()
+	observer.PublishFrame(gateway.StreamFrame{Type: "edge_flow", Observation: observation, WindowMs: int(seconds * 1000), Flows: flows})
+	ag.publishSnapshot(system, admin, observer)
+}
+
+// pollDetails 的多数派、归属和存储查询独立于流量采集，慢查询不占用下一轮网络计数窗口。
+func (ag *liveAggregator) pollDetails(system vivid.ActorSystem, admin *clusteradmin.Client, observer *gateway.ObserverActor) {
+	_, _, baseNodes, _ := observer.LatestState()
+	addrToNode := make(map[string]gateway.NodeDTO, len(baseNodes))
+	for _, node := range baseNodes {
+		addrToNode[node.ID] = node
+	}
 	// Launch bounded ownership reads together so idle actors cannot stall telemetry serially.
 	type ownershipResult struct {
 		spec trackedActorSpec
@@ -586,54 +641,10 @@ func (ag *liveAggregator) pollAllPeers(system vivid.ActorSystem, admin *clustera
 				Detail:     "已观察到归属代次更新；未据此推断业务状态恢复或消息交付",
 			}
 			observer.PublishFrame(gateway.StreamFrame{Type: "event", Event: &evt})
-			flows = append(flows, gateway.EdgeFlowDelta{FromNodeID: prevOwner, ToNodeID: ownerNode.ID, Kind: "migration", Rate: 1, Label: fmt.Sprintf("归属切换 %s Gen %d→%d", key, prevGen, own.Generation), Outcome: "ok", OneShot: true})
+			observer.PublishFrame(gateway.StreamFrame{Type: "edge_flow", Observation: "observed", Flows: []gateway.EdgeFlowDelta{{FromNodeID: prevOwner, ToNodeID: ownerNode.ID, Kind: "migration", Rate: 1, Label: fmt.Sprintf("归属切换 %s Gen %d→%d", key, prevGen, own.Generation), Outcome: "ok", Count: 1, OneShot: true}}})
 		}
 	}
 
-	sample := gateway.MetricSampleDTO{
-		Timestamp: time.Now().UnixMilli(),
-		Source:    "node_counters", WindowStart: windowStart, WindowEnd: windowEnd, SampledNodes: sampledNodes, ExpectedNodes: expectedNodes, RateSampledNodes: rateNodes, BusinessScope: ag.businessScope(),
-		InternalActorProcessedPerSec: totalMsgRate,
-		RemotingEnvelopsPerSec:       totalEnvRate,
-		RemotingBytesPerSec:          totalBytesRate,
-		AliveActors:                  totalAlive,
-		PendingEnvelops:              totalPending,
-		DeathLettersDelta:            totalDead,
-	}
-
-	if rateNodes > 0 {
-		if ag.collection.Workload {
-			sample.BusinessRequestsPerSec = &totalBusiness
-		}
-		sample.AdmissionRejectedPerSec = &totalRejected
-	}
-	ag.mu.Lock()
-	ag.metricsHist = append(ag.metricsHist, sample)
-	if len(ag.metricsHist) > 30 {
-		ag.metricsHist = ag.metricsHist[len(ag.metricsHist)-30:]
-	}
-	ag.mu.Unlock()
-
-	observer.PublishFrame(gateway.StreamFrame{Type: "metrics", Sample: &sample})
-
-	for _, n := range baseNodes {
-		if count := replies[n.ID]; count > 0 && n.ID != localID {
-			flows = append(flows,
-				gateway.EdgeFlowDelta{FromNodeID: localID, ToNodeID: n.ID, Kind: "business", Rate: float64(count) / seconds, Label: "逻辑 Ask 请求", Outcome: "ok"},
-				gateway.EdgeFlowDelta{FromNodeID: n.ID, ToNodeID: localID, Kind: "business", Rate: float64(count) / seconds, Label: "探测应答", Outcome: "ok"})
-		}
-	}
-	observation := "no_observed_traffic"
-	if sampledNodes == 0 {
-		observation = "unknown"
-	}
-	if len(flows) > 0 {
-		observation = "observed"
-	}
-	ag.mu.Lock()
-	ag.flowObservation = observation
-	ag.mu.Unlock()
-	observer.PublishFrame(gateway.StreamFrame{Type: "edge_flow", Observation: observation, WindowMs: int(seconds * 1000), Flows: flows})
 	ag.collectStoreRecords(system)
 
 	// Push fresh enriched nodes, coordination, virtual actors & shared-store records over WS
@@ -646,7 +657,22 @@ func (ag *liveAggregator) pollAllPeers(system vivid.ActorSystem, admin *clustera
 	check, _ := admin.Check(checkContext)
 	cancelCheck()
 	applyQuorumCheck(&coord, check, max(15000, 3*ag.collection.TelemetryInterval.Milliseconds()))
-	_, _, _, baseEvents = observer.LatestState()
+	ag.mu.Lock()
+	ag.coordination = coord
+	ag.mu.Unlock()
+	ag.publishSnapshot(system, admin, observer)
+}
+
+// publishSnapshot 只读取已采集的结果，不发起网络或共识请求。
+func (ag *liveAggregator) publishSnapshot(system vivid.ActorSystem, admin *clusteradmin.Client, observer *gateway.ObserverActor) {
+	// 两个采集循环共享发布顺序，较早构造的快照不能覆盖较新的缓存。
+	ag.snapshotMu.Lock()
+	defer ag.snapshotMu.Unlock()
+	localID, rev, baseNodes, baseEvents := observer.LatestState()
+	ag.mu.RLock()
+	coord := ag.coordination
+	coord.Members = append([]gateway.CoordinationMemberDTO{}, coord.Members...)
+	ag.mu.RUnlock()
 	enriched := ag.enrich(gateway.SnapshotResponse{
 		LocalNodeID:      localID,
 		Protocol:         gateway.ProtocolVersion,
@@ -974,6 +1000,7 @@ func main() {
 			}
 		})
 		go runCollectionLoop(runContext, collection.Telemetry, collection.TelemetryInterval, func() { ag.pollAllPeers(system, admin, observer) })
+		go runCollectionLoop(runContext, collection.Telemetry, collection.TelemetryInterval, func() { ag.pollDetails(system, admin, observer) })
 		log.Printf("[%s] telemetry=%t interval=%s deployment_workload=%t workload_interval=%s", clusterName, collection.Telemetry, collection.TelemetryInterval, collection.Workload, collection.WorkloadInterval)
 
 		mode := gateway.AccessModeReadOnly
@@ -1055,10 +1082,10 @@ func main() {
 
 	log.Printf("[%s] Vivid node %s (%s) ready at %s", clusterName, nodeName, dc, advertiseAddr)
 	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM, syscall.SIGUSR1)
+	signal.Notify(sigCh, nodeSignals()...)
 	defer signal.Stop(sigCh)
 	for sig := range sigCh {
-		if sig == syscall.SIGUSR1 {
+		if isDrainSignal(sig) {
 			// Host-only operation. Drain is one-way; controller restarts this host afterwards.
 			err := admin.DrainVirtualActors(6 * time.Second)
 			log.Printf("[%s] host-requested virtual actor drain completed: %v", nodeName, err)

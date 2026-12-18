@@ -59,7 +59,7 @@ func TestLiveObservationAndClusterUniqueActor(t *testing.T) {
 		index := i
 		t.Cleanup(func() {
 			if !stopped[index] {
-				_ = system.Stop(time.Second)
+				_ = system.Stop(5 * time.Second)
 			}
 		})
 		admin, err := clusteradmin.New(system)
@@ -178,7 +178,10 @@ func TestLiveObservationAndClusterUniqueActor(t *testing.T) {
 	ag.actorReplyGens["counter/cluster-unique"] = generation
 	frames := observer.Subscribe()
 	defer observer.Unsubscribe(frames)
+	ag.pollDetails(systems[0], admins[0], observer)
 	ag.pollAllPeers(systems[0], admins[0], observer)
+	// 两个不同时间的计数才构成速率窗口；采集不再被慢查询隐式隔开。
+	time.Sleep(25 * time.Millisecond)
 	ag.pollAllPeers(systems[0], admins[0], observer)
 	raw, ok := ag.cachedSnapshotJSON()
 	if !ok || len(raw) == 0 {
@@ -218,7 +221,7 @@ func TestLiveObservationAndClusterUniqueActor(t *testing.T) {
 	ag.mu.RLock()
 	for _, p := range ag.peers {
 		if !p.rates.known {
-			t.Error("second counter sample should have rates")
+			t.Errorf("second counter sample should have rates: node=%s boot=%s sampled=%d", p.reply.NodeName, p.reply.BootID, p.reply.SampledAt)
 		}
 	}
 	ag.mu.RUnlock()
@@ -237,8 +240,7 @@ func TestLiveObservationAndClusterUniqueActor(t *testing.T) {
 	}
 	for i, system := range systems {
 		if i != leader {
-			_ = system.Stop(500 * time.Millisecond)
-			stopped[i] = true
+			stopped[i] = system.Stop(500*time.Millisecond) == nil
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)

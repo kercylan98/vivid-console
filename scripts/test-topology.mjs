@@ -5,7 +5,8 @@ import ts from 'typescript';
 const source=await readFile(new URL('../src/components/topology/fluid-engine.ts',import.meta.url),'utf8');
 const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 const exports={};
-vm.runInNewContext(code,{exports,Math,performance:{now:()=>1000}});
+let clockMs=1000;
+vm.runInNewContext(code,{exports,Math,performance:{now:()=>clockMs}});
 const Engine=exports.TopologyFluidEngine;
 const engine=new Engine();
 const base={id:'n',name:'worker',status:'UP',reachability:'REACHABLE',coordinationKind:'worker',drainProgress:0,fenceProgress:0};
@@ -132,3 +133,47 @@ assert.equal(lines,1,'real observed path is drawn');
 painters.drawObservedPaths(ctx,two,engine,{x:600,y:400},null,null,{...layers,gossip:false},painters.getCanvasPalette('dark'));
 assert.equal(lines,1,'hidden layers leave no inferred paths');
 console.log('Canvas evidence-only paths and hidden traffic capacity checks passed.');
+
+// 聚合 Gossip 只播放实际计数，并在采样窗口内均匀呈现，不能一帧发完或依赖随机发射。
+engine.reset();
+clockMs=1000;
+engine.ingestLiveFlow('a','b','gossip',2.5,{oneShot:true,dispatchOnly:true,count:4,windowMs:1600});
+const played=new Set(engine.getRibbons().map(r=>r.id));
+for(let i=0;i<96;i++) {
+  clockMs=1000+(i+1)*1000/60;
+  engine.step(cluster,layout(null),1/60,false,1);
+  for(const ribbon of engine.getRibbons())played.add(ribbon.id);
+  if(i===48)assert.ok(played.size>=3,'aggregate traffic is spread across its observed window');
+}
+assert.equal(played.size,4,'animation budget never exceeds observed messages');
+for(let i=0;i<300;i++) {
+  clockMs+=1000/60;
+  engine.step(cluster,layout(null),1/60,false,1);
+  for(const ribbon of engine.getRibbons())played.add(ribbon.id);
+}
+assert.equal(played.size,4,'expired windows never extrapolate new traffic');
+assert.equal(engine.getRibbons().length,0,'lost observations drain instead of looking perpetually healthy');
+assert.equal(engine.getRipples().length,0,'smoothed dispatch never claims delivery');
+
+engine.reset();clockMs=1000;
+engine.ingestLiveFlow('a','b','gossip',10,{oneShot:true,count:30,windowMs:6000});
+clockMs=4000;
+engine.step(cluster,layout(null),1/60,false,1);
+assert.ok(engine.getRibbons().length>1,'long measured windows are not truncated at a fixed 2.4 seconds');
+assert.ok(engine.getRibbons().length<=2,'returning to a tab does not replay a burst of missed animation');
+clockMs=7200;engine.step(cluster,layout(null),1/60,false,1);
+const expired=new Set(engine.getRibbons().map(r=>r.id));
+for(let i=0;i<300;i++){clockMs+=1000/60;engine.step(cluster,layout(null),1/60,false,1);for(const r of engine.getRibbons())assert.ok(expired.has(r.id));}
+engine.reset();clockMs=1000;
+engine.ingestLiveFlow('a','b','connection',10,{oneShot:true,count:10,windowMs:5000,outcome:'failed'});
+const failureIds=new Set(engine.getRibbons().map(r=>r.id));
+for(let i=0;i<300;i++){clockMs+=1000/60;engine.step(cluster,layout(null),1/60,false,1);for(const r of engine.getRibbons())assert.ok(failureIds.has(r.id),'failure events remain one-shot');}
+engine.reset();
+engine.ingestLiveFlow('a','b','gossip',1,{count:0,windowMs:1600});
+assert.equal(engine.getRibbons().length,0,'zero observed count cannot animate traffic');
+assert.equal(engine.getObservedPaths(layers).length,0,'zero observed count cannot establish a path');
+engine.reset();clockMs=1000;
+engine.ingestLiveFlow('a','b','gossip',10000,{windowMs:1600});
+const legacyIds=new Set(engine.getRibbons().map(r=>r.id));
+for(let i=0;i<120;i++){clockMs+=1000/60;engine.step(cluster,layout(null),1/60,false,1);for(const r of engine.getRibbons())assert.ok(legacyIds.has(r.id),'a rate without an actual count does not invent messages');}
+console.log('Finite aggregate playback, measured windows, idle expiry and no catch-up burst checks passed.');

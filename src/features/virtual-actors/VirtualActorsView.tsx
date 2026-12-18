@@ -93,7 +93,12 @@ export function VirtualActorsView() {
                 {owner.name} ({owner.dataCenter})
               </button>
             ) : (
-              <span style={{ color: 'var(--text-muted)' }}>已钝化</span>
+              <span style={{ color: 'var(--text-muted)' }}>{va.status === 'PASSIVATED' ? '已钝化' : va.status === 'UNKNOWN' ? '归属未确认' : '未映射到节点'}</span>
+            )}
+            {owner?.reachability === 'UNREACHABLE' && (
+              <div className="mt-0.5 text-[10.5px]" style={{ color: 'var(--status-leaving)' }}>
+                宿主不可达，归属尚未切换
+              </div>
             )}
             <div className="font-mono-tabular mt-0.5 truncate text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
               {va.preferredDataCenter ? `优先 ${va.preferredDataCenter}` : '自动发现'}
@@ -177,7 +182,7 @@ export function VirtualActorsView() {
       <Panel
         className="min-h-0 flex-1"
         title={`虚拟 Actor 归属与快照 · ${activeCluster.displayName}`}
-        subtitle="基于多数派归属表与 OnRestoreVirtualState 快照实现代次隔离与故障自动接管"
+        subtitle="后续逻辑请求按需推进故障接管；宿主不可达不等于旧会话已封禁，无新调用时不会主动激活"
         bodyClassName="flex flex-col overflow-hidden"
       >
         <div

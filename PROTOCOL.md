@@ -276,7 +276,7 @@ Virtual Actor 的 `stateObserved=false` 表示仅取得归属，不能把默认 
 `telemetry.deploymentWorkloadEnabled` describes an optional deployment-owned probe application, not a Console data source or customer-traffic claim. Uninstrumented business rates are null. Virtual Actor `status: "UNKNOWN"` means current ownership lookup failed; a historical owner is not exposed as current. `PASSIVATED` requires a successful lookup reporting no owner.
 
 
-`edge_flow.flows[]` 可附带 `label`、`outcome: "ok" | "failed" | "closed"`、`count`、`oneShot`。失败/断开以中断边和终止标记表达，不产生成功到达涟漪；`oneShot` 不作为持续速率循环播放。入站连接事件保留历史，由出站观察负责连接建立动画，避免重复。
+`edge_flow.flows[]` 可附带 `label`、`outcome: "ok" | "failed" | "closed"`、`count`、`oneShot`。失败/断开以中断边和终止标记表达，不产生成功到达涟漪；`oneShot` 不作为持续速率循环播放。聚合成功消息按 `count` 在帧的 `windowMs` 内分散呈现，播放次数不超过实际计数，高流量时有界抽样。播放窗口最多十秒，观测中断后不会持续外推，也不会在浏览器恢复时补播积压；没有 `count` 的兼容帧只播放一次。失败、断开和单次迁移仍为一次提示。入站连接事件保留历史，由出站观察负责连接建立动画，避免重复。
 
 节点 `drainProgress`、`fenceProgress` 为可空观测值。框架未公开进度时必须返回 `null`，不可用默认零值伪装进度。成员不可达不等于会话已开始封禁：FailureTimeout 属于调用方对同一会话版本的连续观察窗口，没有全局节点封禁截止时间。成员/可达性变化使用 `NodeLifecycleChangedEvent` / `NodeReachabilityChangedEvent`，不能推算成 Gossip 报文数量。
 

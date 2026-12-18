@@ -7,6 +7,8 @@ export interface FlowVisual {
   outcome?: 'ok' | 'failed' | 'closed';
   oneShot?: boolean;
   count?: number;
+  /** Measured aggregation window; playback stops when this bounded window expires. */
+  windowMs?: number;
 }
 
 /**

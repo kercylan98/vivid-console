@@ -79,6 +79,9 @@ export interface EdgeFlowHint extends FlowVisual {
   /** Messages per second reported by live WS gateway */
   rate: number;
   expiresAt: number;
+  remaining: number;
+  nextAt: number;
+  intervalMs: number;
 }
 
 /**
@@ -129,21 +132,31 @@ export class TopologyFluidEngine {
    */
   ingestLiveFlow(fromNodeId: string, toNodeId: string, kind: PacketKind, rate: number, visual: FlowVisual = {}, visible = true) {
     if (!Number.isFinite(rate) || rate <= 0) return;
+    const observed = Number.isFinite(visual.count) ? Math.max(0, Math.floor(visual.count!)) : 1;
+    if (observed === 0) return;
     const now = performance.now();
     const pathKey = JSON.stringify([fromNodeId, toNodeId, kind]);
     this.observedPaths.delete(pathKey);
     this.observedPaths.set(pathKey, {...visual, fromNodeId, toNodeId, kind, observedAt: now});
     if (this.observedPaths.size > 512) this.observedPaths.delete(this.observedPaths.keys().next().value!);
+    this.liveFlowHints = this.liveFlowHints.filter(h => !(h.fromNodeId === fromNodeId && h.toNodeId === toNodeId && h.kind === kind && h.label === visual.label));
     if (!visible) return;
-    if (!visual.oneShot && visual.outcome !== 'failed' && visual.outcome !== 'closed') {
-      this.liveFlowHints = this.liveFlowHints.filter(h => !(h.fromNodeId === fromNodeId && h.toNodeId === toNodeId && h.kind === kind && h.label === visual.label));
+    const windowMs = Number.isFinite(visual.windowMs) && visual.windowMs! > 0 ? Math.min(10_000, visual.windowMs!) : 2400;
+    const failed = visual.outcome === 'failed' || visual.outcome === 'closed';
+    // 聚合计数按实际采样窗口平摊为有限动画，不靠随机抽样制造空档，也不持续外推流量。
+    const count = failed ? 1 : Math.min(observed, Math.max(1, Math.ceil(3.5 * windowMs / 1000)));
+    const intervalMs = windowMs / count;
+    if (count > 1) {
       this.liveFlowHints.push({
-      ...visual,
-      fromNodeId,
-      toNodeId,
-      kind,
-      rate,
-      expiresAt: now + 2400,
+        ...visual,
+        fromNodeId,
+        toNodeId,
+        kind,
+        rate,
+        expiresAt: now + windowMs,
+        remaining: count - 1,
+        nextAt: now + intervalMs,
+        intervalMs,
       });
     }
     if (visual.oneShot && this.ribbons.length >= 48) {
@@ -476,17 +489,19 @@ export class TopologyFluidEngine {
     const nowPerf = performance.now();
     this.liveFlowHints = this.liveFlowHints.filter((h) => h.expiresAt > nowPerf);
 
-    this.emitFromLiveHints(motionDt);
+    this.emitFromLiveHints();
   }
 
-  private emitFromLiveHints(dt: number) {
+  private emitFromLiveHints() {
+    const now = performance.now();
     for (const hint of this.liveFlowHints) {
-      // Logarithmic mapping: 10 msg/s -> ~0.8 streams/s, 10k msg/s -> ~3.2 streams/s
-      const ratePerSec = Math.min(3.5, Math.max(0.35, Math.log10(Math.max(1, hint.rate)) * 0.85));
-      if (Math.random() < ratePerSec * dt) {
+      if (hint.remaining > 0 && now >= hint.nextAt) {
         this.spawnRibbon(hint.kind, hint.fromNodeId, hint.toNodeId, hint);
+        hint.remaining--;
+        hint.nextAt = now + hint.intervalMs;
       }
     }
+    this.liveFlowHints = this.liveFlowHints.filter(hint => hint.remaining > 0);
   }
 
 }
