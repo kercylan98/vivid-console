@@ -1,0 +1,144 @@
+# 稳定对照：独立项目、网络与 WAL，不加入 rehearsal 控制器目标清单。
+# 单宿主机的机房标签用于拓扑对照，不代表真实跨地域网络。
+name: vivid-stable-cluster
+
+x-node: &node
+  image: ${VIVID_NODE_IMAGE:-vivid-live-node:dev}
+  restart: unless-stopped
+  mem_limit: 96m
+  memswap_limit: 96m
+  cpus: "0.25"
+  pids_limit: 128
+  logging:
+    driver: json-file
+    options:
+      max-size: "5m"
+      max-file: "2"
+
+x-environment: &environment
+  VIVID_CLUSTER_NAME: vivid-stable
+  VIVID_BIND_ADDR: 0.0.0.0:9100
+  VIVID_SEEDS: 172.30.10.11:9100,172.30.10.12:9100,172.30.10.13:9100
+  VIVID_COORD_MEMBERS: 1=172.30.10.11:9100,2=172.30.10.12:9100,3=172.30.10.13:9100
+  VIVID_HOST_VIRTUAL_ACTORS: "true"
+  VIVID_DEPLOYMENT_WORKLOAD_ENABLED: ${VIVID_DEPLOYMENT_WORKLOAD_ENABLED:-false}
+  VIVID_DEPLOYMENT_WORKLOAD_INTERVAL: ${VIVID_DEPLOYMENT_WORKLOAD_INTERVAL:-900ms}
+
+x-gateway: &gateway
+  <<: *environment
+  VIVID_GATEWAY_ADDR: 0.0.0.0:9443
+  VIVID_GATEWAY_MODE: readonly
+  VIVID_TELEMETRY_ENABLED: ${VIVID_TELEMETRY_ENABLED:-true}
+  VIVID_TELEMETRY_INTERVAL: ${VIVID_TELEMETRY_INTERVAL:-1600ms}
+
+services:
+  stable-coord-east-01:
+    <<: *node
+    container_name: vivid-stable-coord-east-01
+    environment:
+      <<: *gateway
+      VIVID_NODE_NAME: stable-coord-east-01
+      VIVID_DC: dc-east
+      VIVID_ADVERTISE_ADDR: 172.30.10.11:9100
+      VIVID_BOOTSTRAP: "true"
+      VIVID_COORD_NODE_ID: "1"
+      VIVID_WAL_PATH: /data/node-1.wal
+    ports: ["127.0.0.1:19449:9443"]
+    volumes: ["wal-stable-1:/data"]
+    networks:
+      dc_east:
+        ipv4_address: 172.30.1.11
+      mesh:
+        ipv4_address: 172.30.10.11
+
+  stable-coord-west-02:
+    <<: *node
+    container_name: vivid-stable-coord-west-02
+    depends_on: [stable-coord-east-01]
+    environment:
+      <<: *gateway
+      VIVID_NODE_NAME: stable-coord-west-02
+      VIVID_DC: dc-west
+      VIVID_ADVERTISE_ADDR: 172.30.10.12:9100
+      VIVID_COORD_NODE_ID: "2"
+      VIVID_WAL_PATH: /data/node-2.wal
+    ports: ["127.0.0.1:19450:9443"]
+    volumes: ["wal-stable-2:/data"]
+    networks:
+      dc_west:
+        ipv4_address: 172.30.2.12
+      mesh:
+        ipv4_address: 172.30.10.12
+
+  stable-coord-south-03:
+    <<: *node
+    container_name: vivid-stable-coord-south-03
+    depends_on: [stable-coord-east-01]
+    environment:
+      <<: *gateway
+      VIVID_NODE_NAME: stable-coord-south-03
+      VIVID_DC: dc-south
+      VIVID_ADVERTISE_ADDR: 172.30.10.13:9100
+      VIVID_COORD_NODE_ID: "3"
+      VIVID_WAL_PATH: /data/node-3.wal
+      VIVID_HOST_VIRTUAL_ACTORS: "false"
+    ports: ["127.0.0.1:19451:9443"]
+    volumes: ["wal-stable-3:/data"]
+    networks:
+      dc_south:
+        ipv4_address: 172.30.3.13
+      mesh:
+        ipv4_address: 172.30.10.13
+
+  stable-worker-east-01:
+    <<: *node
+    container_name: vivid-stable-worker-east-01
+    depends_on: [stable-coord-east-01]
+    environment:
+      <<: *environment
+      VIVID_NODE_NAME: stable-worker-east-01
+      VIVID_DC: dc-east
+      VIVID_ADVERTISE_ADDR: 172.30.10.21:9100
+    networks:
+      dc_east:
+        ipv4_address: 172.30.1.21
+      mesh:
+        ipv4_address: 172.30.10.21
+
+  stable-worker-west-01:
+    <<: *node
+    container_name: vivid-stable-worker-west-01
+    depends_on: [stable-coord-east-01]
+    environment:
+      <<: *environment
+      VIVID_NODE_NAME: stable-worker-west-01
+      VIVID_DC: dc-west
+      VIVID_ADVERTISE_ADDR: 172.30.10.22:9100
+    networks:
+      dc_west:
+        ipv4_address: 172.30.2.22
+      mesh:
+        ipv4_address: 172.30.10.22
+
+volumes:
+  wal-stable-1:
+  wal-stable-2:
+  wal-stable-3:
+
+networks:
+  dc_east:
+    driver: bridge
+    ipam:
+      config: [{subnet: 172.30.1.0/24}]
+  dc_west:
+    driver: bridge
+    ipam:
+      config: [{subnet: 172.30.2.0/24}]
+  dc_south:
+    driver: bridge
+    ipam:
+      config: [{subnet: 172.30.3.0/24}]
+  mesh:
+    driver: bridge
+    ipam:
+      config: [{subnet: 172.30.10.0/24}]

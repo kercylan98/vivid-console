@@ -45,6 +45,18 @@ VIVID_GATEWAY_MODE=admin VIVID_GATEWAY_ADMIN_TOKEN='<server-secret>' docker comp
 
 流光展示实际采集请求与回复、采集失败尝试、成功部署探测对应的逻辑请求与回复，以及节点真实收到的 Remoting 连接建立、断开、连接失败和发送失败事件。红色中断线表示失败，橙色表示断开，不产生成功到达效果。节点加入、离开、失联和恢复由实际成员快照变化生成提示，不伪造成网络报文。未埋点的 Gossip/Raft/迁移流量保持未知，不用随机节点或计数推算。没有流光不能证明网络没有消息。
 
+## 独立稳定对照集群
+
+保持原故障演练运行时，可另外启动固定五节点、三个机房标签的稳定集群：
+
+```sh
+VIVID_NODE_IMAGE=vivid-live-node:dev VIVID_DEPLOYMENT_WORKLOAD_ENABLED=true docker compose -f deploy/docker-compose.stable.yml up -d
+```
+
+镜像须先从本仓库构建。该文件使用独立 Compose 项目 `vivid-stable-cluster`、`172.30.*` 网络、三份 WAL 卷及 `vivid-stable-*` 容器名，启动前确认子网和端口未被占用。现有 rehearsal 控制器仅操作显式目标清单，不包含这些节点；不要把稳定节点加入清单。它们仍运行在同一宿主机，不能模拟真实地区延迟或消除宿主机资源争用。
+
+三个只读网关分别监听 loopback 的 `19449 / 19450 / 19451`，可按演练入口的同类健康检查代理到 `/api/vivid-stable/*`。前端构建时在 `VITE_LIVE_CLUSTERS` 加入 `id/name: vivid-stable`、`endpointUrl: /api/vivid-stable/api/v1` 的入口。资源额度、采集和可选探测频率与主集群一致，比较时记录镜像、负载、采样覆盖、消息间隔、待发和死信趋势；首次采样及过期计数不能解释为零流量。
+
 ## 可选部署探测应用
 
 `deploy/workload` 与通用 `gateway` 独立，默认关闭：
