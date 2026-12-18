@@ -8,6 +8,8 @@ github.com/kercylan98/vivid v0.1.5-0.20261217112430-762987811ebe h1:6WVKtDR7B15+
 github.com/kercylan98/vivid v0.1.5-0.20261217112430-762987811ebe/go.mod h1:LAQSR+PSDLDZahWsSBvjLGRjYzsbOK8siu62KbX8NmU=
 github.com/kercylan98/vivid v0.1.5-0.20261218004556-b836058247b2 h1:y0OukCRkaH8CSyDHASvfqvQWVsSGqJkMKc/5SNCZy3o=
 github.com/kercylan98/vivid v0.1.5-0.20261218004556-b836058247b2/go.mod h1:LAQSR+PSDLDZahWsSBvjLGRjYzsbOK8siu62KbX8NmU=
+github.com/kercylan98/vivid v0.1.5-0.20261218094639-a39cff8a04ce h1:afBhzNPAipzFvPcSSFQqWHro9GEcX0DeT1Sr5X41O98=
+github.com/kercylan98/vivid v0.1.5-0.20261218094639-a39cff8a04ce/go.mod h1:qcepKzLaxfiwcOuRtFEWzH6KJwsAxFCVmOeSiW6Yg7Y=
 github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZbAQM=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/robfig/cron/v3 v3.0.1 h1:WdRxkvbJztn8LMz/QEvLN5sBU+xKpSqwwUO1Pjr4qDs=

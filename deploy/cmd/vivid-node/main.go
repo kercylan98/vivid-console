@@ -924,13 +924,12 @@ func main() {
 	}
 
 	if hostVirtual && collection.Workload {
-		for _, kind := range []string{"deployment-probe"} {
-			sysOpts = append(sysOpts, vivid.WithActorSystemVirtualActorProvider(kind,
-				vivid.VirtualActorProviderFN(func(_, _ string) vivid.Actor {
-					return &workload.Actor{NodeName: nodeName, Collector: collector}
-				}),
-			))
-		}
+		probeKind := vivid.NewVirtualActorKind[string]("deployment-probe")
+		sysOpts = append(sysOpts, vivid.WithActorSystemVirtualActor(probeKind,
+			func(string) (*workload.Actor, error) {
+				return &workload.Actor{NodeName: nodeName, Collector: collector}, nil
+			},
+		))
 	}
 
 	system := bootstrap.NewActorSystem(sysOpts...)

@@ -122,7 +122,9 @@ func TestCollectionModes(t *testing.T) {
 					opts = append(opts, vivid.WithActorSystemClusterSeeds(addresses[0]))
 				}
 				collector := collectors[index]
-				system := bootstrap.NewActorSystem(register, vivid.WithActorSystemLogger(log.NewSilentLogger()), vivid.WithActorSystemEnableMetrics(true), vivid.WithActorSystemMetrics(collector), vivid.WithActorSystemRemoting(address), vivid.WithActorSystemClusterOptions(opts...), vivid.WithActorSystemVirtualActorProvider("counter", vivid.VirtualActorProviderFN(func(_, _ string) vivid.Actor { return &workload.Actor{NodeName: address, Collector: collector} })))
+				system := bootstrap.NewActorSystem(register, vivid.WithActorSystemLogger(log.NewSilentLogger()), vivid.WithActorSystemEnableMetrics(true), vivid.WithActorSystemMetrics(collector), vivid.WithActorSystemRemoting(address), vivid.WithActorSystemClusterOptions(opts...), vivid.WithActorSystemVirtualActor(vivid.NewVirtualActorKind[string]("counter"), func(string) (*workload.Actor, error) {
+					return &workload.Actor{NodeName: address, Collector: collector}, nil
+				}))
 				if err := system.Start(); err != nil {
 					t.Fatal(err)
 				}

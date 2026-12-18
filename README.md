@@ -102,6 +102,8 @@ Full specification in [PROTOCOL.md](./PROTOCOL.md):
 
 The backend targets Go 1.27 and the Vivid commit pinned in `go.mod`. Run `go test ./...`, `go vet ./...` and `pnpm typecheck` before upgrading Vivid. Tests exercise real TCP/WAL shared-store operations, conditional writes/deletes, read-only permissions and unknown write outcomes.
 
+The reference node registers probe actors with `NewVirtualActorKind[string]` and `WithActorSystemVirtualActor`. String keys retain their existing logical names and persisted state identities. The Gateway treats virtual names as opaque identifiers; applications encode and decode composite keys with their own `VirtualActorKind`, while Console uses the resulting `(kind, name)` for observation and management.
+
 The reference node performs a bounded `admin.Check` majority read during active collection and includes `quorumCheck` (state, time, term, index, expiry). The UI treats expired or unknown checks as unverified; a successful check is never authorization for a later operation. Embedded Gateways without an explicit check still report `quorumHealthy: null`. Store records are tracked keys, not a complete database listing. Capacity limits belong to the configured Vivid cluster; the UI does not infer them from default constants.
 
 ## Production access and truthful observations

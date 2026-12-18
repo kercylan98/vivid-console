@@ -50,7 +50,9 @@ func TestLiveObservationAndClusterUniqueActor(t *testing.T) {
 				reg.RegisterMessage("tick.req", new(workload.Request))
 				reg.RegisterMessage("tick.reply", new(workload.Reply))
 			})),
-			vivid.WithActorSystemVirtualActorProvider("counter", vivid.VirtualActorProviderFN(func(_, _ string) vivid.Actor { return &workload.Actor{NodeName: name, Collector: collector} })),
+			vivid.WithActorSystemVirtualActor(vivid.NewVirtualActorKind[string]("counter"), func(string) (*workload.Actor, error) {
+				return &workload.Actor{NodeName: name, Collector: collector}, nil
+			}),
 		)
 		if err := system.Start(); err != nil {
 			t.Fatal(err)
