@@ -1,3 +1,5 @@
+import { loadI18n } from './load-i18n.mjs';
+const i18n = loadI18n();
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
@@ -158,17 +160,18 @@ const flow = (observation = 'observed', windowMs = 1600) => ({
 }
 
 const descriptions = {};
-vm.runInNewContext(compile(await readFile(new URL('../src/utils/stream.ts', import.meta.url), 'utf8')), { exports: descriptions });
+vm.runInNewContext(compile(await readFile(new URL('../src/utils/stream.ts', import.meta.url), 'utf8')), { exports: descriptions, require: i18n });
 assert.equal(descriptions.streamObservation({ status: 'connected', flowStatus: 'unknown' }).healthy, false);
 assert.equal(descriptions.streamObservation({ status: 'connected', flowStatus: 'no_observed_traffic' }).healthy, true);
 assert.equal(descriptions.streamObservation({ status: 'reconnecting', flowStatus: 'observed' }).healthy, false);
-assert.match(descriptions.streamObservation({ status: 'connected', flowStatus: 'stale' }).detail, /不代表集群没有消息/);
+assert.match(descriptions.streamObservation({ status: 'connected', flowStatus: 'stale' }).detail, /does not mean the cluster has no messages/);
 
 // Exercise the actual provider effect with HTTP/WS results arriving out of order.
 const storeSource = await readFile(new URL('../src/store/console-store.tsx', import.meta.url), 'utf8');
 const states = [], effects = [], requests = [];
 let tick, streamCallbacks, stateIndex = 0, currentTime = 1000;
 const seed = { id: 'live', name: 'live', nodes: [], gateway: { mode: 'live', endpointUrl: '/api/v1', status: 'connecting', pollIntervalMs: 5000 } };
+seed.events = [{ id: 'transport-replayed', summary: 'baseline event' }];
 const noop = () => {};
 const dependencies = {
   react: {
@@ -221,6 +224,10 @@ streamCallbacks.onFrame({ type: 'snapshot_patch', revision: 2, localNodeId: 'new
 requests[2].resolve({ localNodeId: 'old-gateway', nodes: [{ id: 'old' }] }); await flush();
 assert.equal(cluster().nodes[0].id, 'new', 'late HTTP cannot overwrite a newer streamed snapshot');
 assert.equal(cluster().localNodeId, 'new-gateway');
+streamCallbacks.onFrame({ type: 'event', event: { id: 'transport-replayed', summary: 'streamed event' } });
+streamCallbacks.onFrame({ type: 'event', event: { id: 'transport-replayed', summary: 'replayed event' } });
+assert.equal(cluster().events.length, 1, 'HTTP baseline and stream replay must not create duplicate React row keys');
+assert.equal(cluster().events[0].summary, 'replayed event', 'the latest event payload replaces the baseline');
 tick();
 assert.equal(requests.length, 3, 'fresh streamed snapshots avoid redundant cross-gateway polling');
 currentTime += 6000; tick();

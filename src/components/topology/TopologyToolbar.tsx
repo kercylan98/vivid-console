@@ -1,3 +1,4 @@
+import { t } from '@/i18n/locale';
 import { Pause, Play } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { PACKET_KIND_META } from '@/config/status-meta';
@@ -65,8 +66,7 @@ export function TopologyToolbar() {
             color: layers.showDataCenters ? 'var(--text-primary)' : 'var(--text-muted)',
           }}
         >
-          机房分组
-        </button>
+           {t('机房分组')} </button>
       </div>
 
       {/* Right: Live choreography controls & playback */}
@@ -101,9 +101,9 @@ export function TopologyToolbar() {
           variant="secondary"
           icon={isPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
           onClick={togglePaused}
-          aria-label={isPaused ? '继续流光动画' : '暂停流光动画'}
+          aria-label={isPaused ? t('继续流光动画') : t('暂停流光动画')}
         >
-          {isPaused ? '继续' : '暂停'}
+          {isPaused ? t('继续') : t('暂停')}
         </Button>
 
 

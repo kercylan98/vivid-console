@@ -6,6 +6,8 @@ export interface LiveClusterPresetConfig {
   name: string;
   displayName?: string;
   description?: string;
+  displayNameZh?: string;
+  descriptionZh?: string;
   environment?: ManagedCluster['environment'];
   accessMode?: ClusterAccessMode;
   endpointUrl: string;
@@ -68,7 +70,9 @@ export function createLivePresetClusters(): ManagedCluster[] {
       id: preset.id,
       name: preset.name,
       displayName: preset.displayName || preset.name,
-      description: preset.description || '实时 Vivid 分布式 Actor 集群（Vivid Admin Gateway Protocol v1）',
+      description: preset.description || 'Live Vivid distributed Actor cluster (Vivid Admin Gateway Protocol v1)',
+      displayNameZh: preset.displayNameZh,
+      descriptionZh: preset.descriptionZh || (!preset.description ? '实时 Vivid 分布式 Actor 集群（Vivid Admin Gateway Protocol v1）' : undefined),
       environment: preset.environment || 'production',
       gateway: {
         mode: 'live',

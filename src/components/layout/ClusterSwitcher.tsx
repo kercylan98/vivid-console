@@ -1,3 +1,5 @@
+import { clusterLabel } from '@/i18n/cluster';
+import { t } from '@/i18n/locale';
 import { quorumHealth } from '@/utils/telemetry';
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Layers, Plus } from 'lucide-react';
@@ -52,13 +54,13 @@ export function ClusterSwitcher() {
       >
         <span
           className="h-2 w-2 shrink-0 rounded-full"
-          title={activeCluster.gateway.status === 'disconnected' ? '网关连接中断' : quorumHealth(activeCluster) === null ? '多数派尚未验证或验证已过期' : quorumHealth(activeCluster) ? '最近一次多数派读取成功' : '最近一次多数派读取失败'}
+          title={activeCluster.gateway.status === 'disconnected' ? t('网关连接中断') : quorumHealth(activeCluster) === null ? t('多数派尚未验证或验证已过期') : quorumHealth(activeCluster) ? t('最近一次多数派读取成功') : t('最近一次多数派读取失败')}
           style={{
             backgroundColor: activeCluster.gateway.status === 'disconnected' || quorumHealth(activeCluster) === false ? 'var(--status-error)' : quorumHealth(activeCluster) === true ? 'var(--status-up)' : 'var(--text-muted)',
           }}
         />
         <span className="font-mono-tabular max-w-[160px] truncate font-semibold">
-          {activeCluster.displayName}
+          {clusterLabel(activeCluster)}
         </span>
         <span className="font-mono-tabular hidden text-[11px] sm:inline" style={{ color: 'var(--text-muted)' }}>
           {upCount}/{activeCluster.nodes.length}
@@ -82,7 +84,7 @@ export function ClusterSwitcher() {
               color: 'var(--text-muted)',
             }}
           >
-            <span>受管 Vivid 集群 ({clusters.length})</span>
+            <span> {t('受管 Vivid 集群 (')} {clusters.length})</span>
             <button
               type="button"
               onClick={() => {
@@ -93,8 +95,7 @@ export function ClusterSwitcher() {
               style={{ color: 'var(--brand-gold)' }}
             >
               <Layers className="h-3 w-3" />
-              全部管理
-            </button>
+               {t('全部管理')} </button>
           </div>
 
           <div className="max-h-72 overflow-y-auto py-1">
@@ -124,18 +125,18 @@ export function ClusterSwitcher() {
                         className="font-mono-tabular truncate text-xs font-semibold"
                         style={{ color: 'var(--text-primary)' }}
                       >
-                        {cluster.displayName}
+                        {clusterLabel(cluster)}
                       </span>
                       <Badge tone={cluster.gateway.mode === 'live' ? 'up' : 'gold'} mono>
                         LIVE
                       </Badge>
                     </div>
                     <div className="mt-0.5 flex items-center gap-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                      <span className="font-mono-tabular">{healthy}/{cluster.nodes.length} 节点</span>
+                      <span className="font-mono-tabular">{healthy}/{cluster.nodes.length}  {t('节点')} </span>
                       <span>·</span>
-                      <span className="font-mono-tabular">{cluster.virtualActors.length} 虚拟体</span>
+                      <span className="font-mono-tabular">{cluster.virtualActors.length}  {t('虚拟体')} </span>
                       <span>·</span>
-                      <span>{quorumHealth(cluster) === null ? '多数派未验证' : quorumHealth(cluster) ? '多数派正常' : '多数派降级'}</span>
+                      <span>{quorumHealth(cluster) === null ? t('多数派未验证') : quorumHealth(cluster) ? t('多数派正常') : t('多数派降级')}</span>
                     </div>
                   </div>
                   {selected && (
@@ -167,8 +168,7 @@ export function ClusterSwitcher() {
               }}
             >
               <Plus className="h-3.5 w-3.5" />
-              接入新 Vivid 集群
-            </button>
+               {t('接入新 Vivid 集群')} </button>
           </div>
         </div>
       )}

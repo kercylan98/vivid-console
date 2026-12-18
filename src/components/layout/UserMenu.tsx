@@ -1,3 +1,4 @@
+import { t } from '@/i18n/locale';
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, LogIn, LogOut, Shield, Users } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
@@ -45,10 +46,9 @@ export function UserMenu() {
           variant="primary"
           icon={<LogIn className="h-3.5 w-3.5" />}
           onClick={() => setLoginModalOpen(true)}
-          title="使用网关管理员 Bearer Token 完成服务端身份验证"
+          title={t('使用网关管理员 Bearer Token 完成服务端身份验证')}
         >
-          管理员登录
-        </Button>
+           {t('管理员登录')} </Button>
       </div>
     );
   }
@@ -109,7 +109,7 @@ export function UserMenu() {
               <Badge tone={roleDef.tone}>{roleDef.label}</Badge>
             </div>
             <div className="font-mono-tabular mt-0.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              {currentUser.email} · Scopes: {currentUser.clusterScopes.join(', ')}
+              {currentUser.email} · {t('集群范围：')} {currentUser.clusterScopes.join(', ')}
             </div>
           </div>
 
@@ -131,8 +131,7 @@ export function UserMenu() {
               }}
             >
               <Users className="h-3.5 w-3.5" style={{ color: 'var(--brand-gold)' }} />
-              权限矩阵
-            </button>
+               {t('权限矩阵')} </button>
             {isLiveAuthMode ? (
               <button
                 type="button"
@@ -148,8 +147,7 @@ export function UserMenu() {
                 }}
               >
                 <LogOut className="h-3.5 w-3.5" />
-                退出登录
-              </button>
+                 {t('退出登录')} </button>
             ) : (
               <button
                 type="button"
@@ -165,8 +163,7 @@ export function UserMenu() {
                 }}
               >
                 <LogIn className="h-3.5 w-3.5" />
-                登录切换
-              </button>
+                 {t('登录切换')} </button>
             )}
           </div>
           <div
@@ -174,7 +171,7 @@ export function UserMenu() {
             style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
           >
             <Shield className="h-3 w-3 shrink-0" />
-            <span>所有写操作均由服务端 Gateway 校验权限</span>
+            <span> {t('所有写操作均由服务端 Gateway 校验权限')} </span>
           </div>
         </div>
       )}

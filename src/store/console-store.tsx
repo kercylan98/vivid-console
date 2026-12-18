@@ -89,7 +89,7 @@ function buildClusterFromInput(input: NewClusterInput, explicitId?: string): Man
  const endpointUrl = input.endpointUrl.trim() || '/api/v1';
  return {
   id: explicitId ?? `cluster-${Date.now().toString(36)}`, name: input.name, displayName: input.displayName || input.name,
-  description: input.description || '通过 Vivid Admin Gateway 接入的集群', environment: input.environment,
+  description: input.description || '', environment: input.environment,
   gateway:{mode:'live',accessMode:'readonly',status:'connecting',endpointUrl,wsUrl:input.wsUrl?.trim() || deriveWsUrlFromHttp(endpointUrl),tlsVerified:false,pollIntervalMs:5000},
   settings:{gossipIntervalMs:0,probeTimeoutMs:0,reachabilityTtlMs:0,memberRetentionMs:0,rebalanceIntervalMs:0,failureTimeoutMs:0},
   snapshotRevision:0,nodes:[],virtualActors:[],activeFlights:[],packets:[],storeRecords:[],events:[],metricsHistory:[],
@@ -98,7 +98,7 @@ function buildClusterFromInput(input: NewClusterInput, explicitId?: string): Man
 }
 function initialClusters(): ManagedCluster[] {
  const configured=createLivePresetClusters();
- return configured.length ? configured : [buildClusterFromInput({name:'vivid',displayName:'待连接集群',description:'配置真实 Admin Gateway 后开始观测',environment:'production',mode:'live',accessMode:'readonly',endpointUrl:'/api/v1'},'cluster-default')];
+ return configured.length ? configured : [buildClusterFromInput({name:'vivid',displayName:'Vivid',description:'Configure a live Admin Gateway to begin observation',environment:'production',mode:'live',accessMode:'readonly',endpointUrl:'/api/v1'},'cluster-default')];
 }
 
 const ConsoleContext = createContext<ConsoleContextValue | null>(null);
@@ -394,7 +394,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
           if (frame.type === 'event') {
             return {
               ...c,
-              events: [frame.event, ...c.events].slice(0, 80),
+              events: [frame.event, ...c.events.filter(event => event.id !== frame.event.id)].slice(0, 80),
             };
           }
           if (frame.type === 'va_flight') {

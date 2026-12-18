@@ -1,3 +1,4 @@
+import { t } from '@/i18n/locale';
 import { Search, X } from 'lucide-react';
 
 interface SearchInputProps {
@@ -10,7 +11,7 @@ interface SearchInputProps {
 export function SearchInput({
   value,
   onChange,
-  placeholder = '搜索…',
+  placeholder = t('搜索…'),
   className = '',
 }: SearchInputProps) {
   return (
@@ -36,7 +37,7 @@ export function SearchInput({
         <button
           type="button"
           onClick={() => onChange('')}
-          aria-label="清空搜索"
+          aria-label={t('清空搜索')}
           className="absolute right-2 rounded p-0.5 hover:opacity-80"
           style={{ color: 'var(--text-muted)' }}
         >

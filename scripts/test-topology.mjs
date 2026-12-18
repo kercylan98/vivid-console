@@ -1,3 +1,5 @@
+import { loadI18n } from './load-i18n.mjs';
+const i18n = loadI18n();
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
@@ -120,7 +122,7 @@ engine.ingestLiveFlow('a','b','telemetry',1,{},false);
 assert.equal(engine.getRibbons().length,0,'hidden telemetry cannot consume visible ribbon capacity');
 const painterSource=await readFile(new URL('../src/components/topology/canvas-painters.ts',import.meta.url),'utf8');
 const painters={};
-vm.runInNewContext(ts.transpileModule(painterSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:painters,require:()=>geometry,Math,performance:{now:()=>1000}});
+vm.runInNewContext(ts.transpileModule(painterSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:painters,require:id=>id.includes('/i18n/')?i18n(id):geometry,Math,performance:{now:()=>1000}});
 let lines=0;
 const ctx=new Proxy({}, {get:(_,key)=>key==='quadraticCurveTo'?()=>lines++:()=>{}});
 const two=geometry.computeTopologyLayout(members.slice(0,2),1200,800);

@@ -1,3 +1,4 @@
+import { observationText } from '@/i18n/observation';
 import type { ClusterNode } from '@/types/cluster';
 import type { LayerVisibility, ManagedCluster, ThemeMode } from '@/types/console';
 import type { PacketKind } from '@/types/telemetry';
@@ -321,7 +322,7 @@ export function drawFluidRibbons(
     if (r.label && r.progress > 0.28 && r.progress < 0.9) {
       labels.push({
         key: `${r.fromNodeId}|${r.toNodeId}|${r.kind}|${r.label}|${r.outcome}`,
-        text: r.label + (r.oneShot && (r.count ?? 0) > 1 ? ` ×${r.count}` : ''),
+        text: observationText(r.label) + (r.oneShot && (r.count ?? 0) > 1 ? ` ×${r.count}` : ''),
         x: headPt.x, y: headPt.y - 15, color,
         alpha: Math.min(1, (r.progress - 0.28) * 12, (0.9 - r.progress) * 12),
         priority: interrupted ? 3 : r.oneShot ? 2 : r.kind === 'business' ? 1 : 0,
@@ -647,13 +648,13 @@ export function drawNodeStateNotices(ctx: CanvasRenderingContext2D, engine: Topo
     ctx.save();
     ctx.globalAlpha = alpha * engine.getNodeOpacity(notice.nodeId);
     ctx.font = '600 9px "JetBrains Mono", monospace';
-    const width = ctx.measureText(notice.text).width + 14;
+    const width = ctx.measureText(observationText(notice.text)).width + 14;
     const y = position.y - position.radius - 45;
     drawRoundedRect(ctx, position.x - width / 2, y, width, 19, 5);
     ctx.fillStyle = palette.pillBg; ctx.fill();
     ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.stroke();
     ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(notice.text, position.x, y + 9.5);
+    ctx.fillText(observationText(notice.text), position.x, y + 9.5);
     ctx.restore();
   }
 }

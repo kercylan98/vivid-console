@@ -1,3 +1,4 @@
+import { t } from '@/i18n/locale';
 import { useEffect, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 
@@ -67,7 +68,7 @@ export function Modal({
           <button
             type="button"
             onClick={onClose}
-            aria-label="关闭弹窗"
+            aria-label={t('关闭弹窗')}
             className="rounded-md p-1 transition-colors hover:opacity-80"
             style={{ color: 'var(--text-muted)' }}
           >

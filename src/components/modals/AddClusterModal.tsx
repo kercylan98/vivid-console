@@ -1,3 +1,5 @@
+import { observationText } from '@/i18n/observation';
+import { t } from '@/i18n/locale';
 import { useState, type FormEvent } from 'react';
 import { CheckCircle2, Eye, KeyRound, PlugZap, ShieldAlert, Wrench } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -31,7 +33,7 @@ export function AddClusterModal() {
     if (res.ok && res.health) {
       setTestResult({
         ok: true,
-        text: `连接成功 · ${res.health.clusterName} (protocol ${res.health.protocol} · rev #${res.health.revision})`,
+        text: t('连接成功 · {0} (protocol {1} · rev #{2})', res.health.clusterName, res.health.protocol, res.health.revision),
       });
       if (!name.trim() && res.health.clusterName) {
         setName(res.health.clusterName);
@@ -42,7 +44,7 @@ export function AddClusterModal() {
     } else {
       setTestResult({
         ok: false,
-        text: `连接失败：${res.error ?? '请确认网关地址、CORS 与 Token 配置'}`,
+        text: t('连接失败：{0}', res.error ?? t('请确认网关地址、CORS 与 Token 配置')),
       });
     }
   };
@@ -53,7 +55,7 @@ export function AddClusterModal() {
     if (!cleanName) return;
     if (authToken.trim()) {
       const verified = await signInWithGatewayToken(endpointUrl, authToken);
-      if (!verified.ok) { setTestResult({ok:false,text:verified.error ?? '身份验证失败'}); return; }
+      if (!verified.ok) { setTestResult({ok:false,text:verified.error ?? t('身份验证失败')}); return; }
     }
     addCluster({
       name: cleanName,
@@ -79,17 +81,15 @@ export function AddClusterModal() {
     <Modal
       open={addClusterOpen}
       onClose={() => setAddClusterOpen(false)}
-      title="接入 Vivid 集群"
-      subtitle="对接 Vivid Admin Gateway；数据与操作权限均由服务端提供"
+      title={t('接入 Vivid 集群')}
+      subtitle={t('对接 Vivid Admin Gateway；数据与操作权限均由服务端提供')}
       maxWidthClass="max-w-xl"
       footer={
         <>
           <Button variant="ghost" onClick={() => setAddClusterOpen(false)}>
-            取消
-          </Button>
+             {t('取消')} </Button>
           <Button variant="primary" type="submit" form="add-cluster-form" disabled={!name.trim()}>
-            保存并接入
-          </Button>
+             {t('保存并接入')} </Button>
         </>
       }
     >
@@ -108,11 +108,9 @@ export function AddClusterModal() {
             <Wrench className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--brand-gold)' }} />
             <div>
               <div className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-                运维管理 (Admin)
-              </div>
+                 {t('运维管理 (Admin)')} </div>
               <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
-                允许排空、晋升与共享存储 CAS 写入
-              </div>
+                 {t('允许排空、晋升与共享存储 CAS 写入')} </div>
             </div>
           </button>
           <button
@@ -127,11 +125,9 @@ export function AddClusterModal() {
             <Eye className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--status-joining)' }} />
             <div>
               <div className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-                公开只读 (Read-Only)
-              </div>
+                 {t('公开只读 (Read-Only)')} </div>
               <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
-                仅观测拓扑与事件，禁用变更指令
-              </div>
+                 {t('仅观测拓扑与事件，禁用变更指令')} </div>
             </div>
           </button>
         </div>
@@ -139,14 +135,13 @@ export function AddClusterModal() {
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label htmlFor="cluster-name" className="mb-1 block font-medium" style={{ color: 'var(--text-secondary)' }}>
-              逻辑集群名 (ClusterName) *
-            </label>
+               {t('逻辑集群名 (ClusterName) *')} </label>
             <input
               id="cluster-name"
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="例如 vivid-prod-01"
+              placeholder={t('例如 vivid-prod-01')}
               className="font-mono-tabular h-8 w-full rounded-md border px-2.5 outline-none"
               style={{
                 backgroundColor: 'var(--bg-elevated)',
@@ -157,8 +152,7 @@ export function AddClusterModal() {
           </div>
           <div>
             <label htmlFor="cluster-env" className="mb-1 block font-medium" style={{ color: 'var(--text-secondary)' }}>
-              环境标识
-            </label>
+               {t('环境标识')} </label>
             <select
               id="cluster-env"
               value={environment}
@@ -179,8 +173,7 @@ export function AddClusterModal() {
 
         <div>
           <label htmlFor="cluster-endpoint" className="mb-1 block font-medium" style={{ color: 'var(--text-secondary)' }}>
-            Admin Gateway HTTP 地址
-          </label>
+             {t('Admin Gateway HTTP 地址')} </label>
           <div className="flex gap-2">
             <input
               id="cluster-endpoint"
@@ -202,7 +195,7 @@ export function AddClusterModal() {
                 icon={<PlugZap className="h-3.5 w-3.5" />}
                 onClick={handleTest}
               >
-                {testing ? '检测中…' : '测试连接'}
+                {testing ? t('检测中…') : t('测试连接')}
               </Button>
             )}
           </div>
@@ -222,7 +215,7 @@ export function AddClusterModal() {
               ) : (
                 <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
               )}
-              <span>{testResult.text}</span>
+              <span>{observationText(testResult.text)}</span>
             </div>
           )}
         </div>
@@ -231,8 +224,7 @@ export function AddClusterModal() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label htmlFor="cluster-ws" className="mb-1 block font-medium" style={{ color: 'var(--text-secondary)' }}>
-                WebSocket Stream（可选，默认自动推导）
-              </label>
+                 {t('WebSocket Stream（可选，默认自动推导）')} </label>
               <input
                 id="cluster-ws"
                 value={wsUrl}
@@ -250,15 +242,14 @@ export function AddClusterModal() {
               <label htmlFor="cluster-token" className="mb-1 block font-medium" style={{ color: 'var(--text-secondary)' }}>
                 <span className="inline-flex items-center gap-1">
                   <KeyRound className="h-3 w-3" />
-                  Bearer Token（可选）
-                </span>
+                   {t('Bearer Token（可选）')} </span>
               </label>
               <input
                 id="cluster-token"
                 type="password"
                 value={authToken}
                 onChange={(e) => setAuthToken(e.target.value)}
-                placeholder="只读公开网关可留空"
+                placeholder={t('只读公开网关可留空')}
                 className="font-mono-tabular h-8 w-full rounded-md border px-2.5 outline-none"
                 style={{
                   backgroundColor: 'var(--bg-elevated)',
@@ -273,13 +264,12 @@ export function AddClusterModal() {
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label htmlFor="cluster-display" className="mb-1 block font-medium" style={{ color: 'var(--text-secondary)' }}>
-              控制台展示名称
-            </label>
+               {t('控制台展示名称')} </label>
             <input
               id="cluster-display"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="留空则使用逻辑集群名"
+              placeholder={t('留空则使用逻辑集群名')}
               className="h-8 w-full rounded-md border px-2.5 outline-none"
               style={{
                 backgroundColor: 'var(--bg-elevated)',
@@ -290,13 +280,12 @@ export function AddClusterModal() {
           </div>
           <div>
             <label htmlFor="cluster-desc" className="mb-1 block font-medium" style={{ color: 'var(--text-secondary)' }}>
-              备注说明
-            </label>
+               {t('备注说明')} </label>
             <input
               id="cluster-desc"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="集群用途或区域说明"
+              placeholder={t('集群用途或区域说明')}
               className="h-8 w-full rounded-md border px-2.5 outline-none"
               style={{
                 backgroundColor: 'var(--bg-elevated)',

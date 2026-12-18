@@ -1,3 +1,6 @@
+import { clusterLabel } from '@/i18n/cluster';
+import { observationText } from '@/i18n/observation';
+import { getLocale, t } from '@/i18n/locale';
 import { useEffect, useRef, useState, type PointerEvent, type WheelEvent } from 'react';
 import { Maximize2, ZoomIn, ZoomOut } from 'lucide-react';
 import { useConsole } from '@/store/console-store';
@@ -297,7 +300,7 @@ export function TopologyCanvas() {
           dragStateRef.current.active = false;
         }}
         onWheel={handleWheel}
-        aria-label={`${activeCluster.displayName} 集群实时动态拓扑画布`}
+        aria-label={t('{0} 集群实时动态拓扑画布', clusterLabel(activeCluster))}
       />
 
       {activeCluster.coordination.enabled && activeCluster.nodes.length > 0 && <div className="pointer-events-none absolute left-3 top-3 max-w-[min(360px,75%)]"><CoordinationNotice coordination={activeCluster.coordination}/></div>}
@@ -309,7 +312,7 @@ export function TopologyCanvas() {
           <div className="mt-1">{observation.detail}</div>
           {activeCluster.gateway.lastFlowAt !== undefined && (
             <div className="mt-1" style={{ color: 'var(--text-muted)' }}>
-              最近流量样本 {new Date(activeCluster.gateway.lastFlowAt).toLocaleTimeString()}
+               {t('最近流量样本')} {new Date(activeCluster.gateway.lastFlowAt).toLocaleTimeString(getLocale())}
             </div>
           )}
         </div>
@@ -335,11 +338,11 @@ export function TopologyCanvas() {
                 }}
               />
               {activeCluster.gateway.status === 'disconnected'
-                ? 'Vivid Admin Gateway 连接中断'
-                : `正在连接实时集群 ${activeCluster.displayName}...`}
+                ? t('Vivid Admin Gateway 连接中断')
+                : t('正在连接实时集群 {0}...', clusterLabel(activeCluster))}
             </div>
             <p className="font-mono-tabular text-[11px] break-all" style={{ color: 'var(--text-muted)' }}>
-              {activeCluster.gateway.lastError || activeCluster.gateway.endpointUrl}
+              {observationText(activeCluster.gateway.lastError || activeCluster.gateway.endpointUrl)}
             </p>
           </div>
         </div>
@@ -356,7 +359,7 @@ export function TopologyCanvas() {
         <button
           type="button"
           onClick={() => setTransform((p) => ({ ...p, scale: Math.min(2.1, p.scale + 0.15) }))}
-          aria-label="放大画布"
+          aria-label={t('放大画布')}
           className="flex h-7 w-7 items-center justify-center rounded transition-colors hover:opacity-80"
           style={{ color: 'var(--text-secondary)' }}
         >
@@ -371,7 +374,7 @@ export function TopologyCanvas() {
         <button
           type="button"
           onClick={() => setTransform((p) => ({ ...p, scale: Math.max(0.55, p.scale - 0.15) }))}
-          aria-label="缩小画布"
+          aria-label={t('缩小画布')}
           className="flex h-7 w-7 items-center justify-center rounded transition-colors hover:opacity-80"
           style={{ color: 'var(--text-secondary)' }}
         >
@@ -381,7 +384,7 @@ export function TopologyCanvas() {
         <button
           type="button"
           onClick={() => setTransform({ x: 0, y: 0, scale: 1 })}
-          aria-label="重置视图居中"
+          aria-label={t('重置视图居中')}
           className="flex h-7 w-7 items-center justify-center rounded transition-colors hover:opacity-80"
           style={{ color: 'var(--text-secondary)' }}
         >

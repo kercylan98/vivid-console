@@ -1,10 +1,11 @@
+import { t } from '@/i18n/locale';
 export function TopologyLegend() {
   const items = [
     { label: 'Raft Leader', color: 'var(--brand-gold)', shape: 'diamond' },
-    { label: 'UP · 直连可达', color: 'var(--status-up)', shape: 'dot' },
-    { label: 'JOINING 握手', color: 'var(--status-joining)', shape: 'dot' },
-    { label: 'LEAVING / 排空迁徙', color: 'var(--status-leaving)', shape: 'ring' },
-    { label: 'UNREACHABLE / 失联', color: 'var(--status-error)', shape: 'dot' },
+    { label: t('UP · 直连可达'), color: 'var(--status-up)', shape: 'dot' },
+    { label: t('JOINING 握手'), color: 'var(--status-joining)', shape: 'dot' },
+    { label: t('LEAVING / 排空迁徙'), color: 'var(--status-leaving)', shape: 'ring' },
+    { label: t('UNREACHABLE / 失联'), color: 'var(--status-error)', shape: 'dot' },
   ];
 
   return (

@@ -1,3 +1,4 @@
+import { t } from '@/i18n/locale';
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${Math.round(bytes)} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
@@ -13,22 +14,22 @@ export function formatCompactNumber(value: number): string {
 
 export function formatRelativeTime(timestamp: number, now = Date.now()): string {
   const diffSec = Math.max(0, Math.floor((now - timestamp) / 1000));
-  if (diffSec < 5) return '刚刚';
-  if (diffSec < 60) return `${diffSec}s 前`;
+  if (diffSec < 5) return t('刚刚');
+  if (diffSec < 60) return t('{0}s 前', diffSec);
   const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m 前`;
+  if (diffMin < 60) return t('{0}m 前', diffMin);
   const diffHour = Math.floor(diffMin / 60);
-  if (diffHour < 24) return `${diffHour}h 前`;
-  return `${Math.floor(diffHour / 24)}d 前`;
+  if (diffHour < 24) return t('{0}h 前', diffHour);
+  return t('{0}d 前', Math.floor(diffHour / 24));
 }
 
 export function formatCountdown(expiresAt?: number, now = Date.now()): string {
-  if (!expiresAt) return '常驻';
+  if (!expiresAt) return t('常驻');
   const remainSec = Math.floor((expiresAt - now) / 1000);
-  if (remainSec <= 0) return '即将到期';
-  if (remainSec < 60) return `${remainSec}s 后到期`;
+  if (remainSec <= 0) return t('即将到期');
+  if (remainSec < 60) return t('{0}s 后到期', remainSec);
   const mins = Math.floor(remainSec / 60);
-  if (mins < 60) return `${mins}m 后到期`;
+  if (mins < 60) return t('{0}m 后到期', mins);
   const hours = Math.floor(mins / 60);
   if (hours < 24) return `${hours}h ${mins % 60}m`;
   return `${Math.floor(hours / 24)}d ${hours % 24}h`;

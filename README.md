@@ -1,5 +1,7 @@
 # Vivid Console
 
+English | [简体中文](README.zh-CN.md)
+
 Official multi-cluster management console and Go Admin Gateway backend for the [Vivid](https://github.com/kercylan98/vivid) distributed Actor Model framework.
 
 > **Live Deployment (Real Multi-Cluster Docker Backend)**: [https://anywhere.ltd/vivid/console/](https://anywhere.ltd/vivid/console/)
@@ -7,7 +9,7 @@ Official multi-cluster management console and Go Admin Gateway backend for the [
 ## Key Capabilities
 
 - **Multi-Cluster Fleet Management**: Register, switch, and monitor multiple independent Vivid logical clusters (`WithActorSystemClusterName`), supporting live HTTP/WebSocket Admin Gateways (`VITE_LIVE_CLUSTERS`); no simulation fallback is provided.
-- **60fps Fluid Curved-Conduit Topology**: HiDPI Canvas2D visualization of `DataCenter` regions, outward-bowing non-overlapping mesh conduits, gradient light-ribbons for explicitly observed traffic, arrival ripples, graceful `LEAVING → EXITING → REMOVED` draining, and `UNREACHABLE` failover flights.
+- **60fps Fluid Curved-Conduit Topology**: HiDPI Canvas2D visualization of `DataCenter` regions, outward-bowing non-overlapping mesh conduits, gradient light-ribbons for explicitly observed traffic, arrival ripples, graceful `LEAVING → EXITING → REMOVED` draining, and paths for observed ownership changes. Unreachability alone does not imply migration.
 - **Nodes & DataCenters**: Strict separation of Gossip `ClusterMemberStatus` and local `ClusterReachability` (including Vivid's local observer `UNKNOWN` semantics), with `DrainVirtualActors` management.
 - **Virtual Actors**: Real-time `VirtualRef(kind, name)` ownership (`LookupOwnership`), monotonic `Generation`, `OnRestoreVirtualState` persisted snapshot size, and cross-DC migration tracking.
 - **Coordination (Raft) & Cluster Shared Store**: Local Raft observations, Term / Commit / Applied index, Voter / Learner `ChangeMembers` promotion, and interactive namespace `Cluster().Store` CRUD (`Create` / `CompareAndSwap` / `Delete`).
@@ -57,7 +59,7 @@ VIVID_GATEWAY_MODE=admin VIVID_GATEWAY_ADMIN_TOKEN="vvd_adm_replace_with_strong_
   docker compose up -d --build
 ```
 
-Then open **http://localhost:8080** in your browser. Click **管理员登录** in the top-right corner and enter your `VIVID_GATEWAY_ADMIN_TOKEN` to authenticate against `/api/v1/auth/me`.
+Then open **http://localhost:8080** in your browser. Click **Admin sign-in** in the top-right corner and enter your `VIVID_GATEWAY_ADMIN_TOKEN` to authenticate against `/api/v1/auth/me`.
 
 ### Option 2: Embed the Official Go Gateway in Your Existing Vivid Cluster
 
@@ -73,7 +75,7 @@ See [gateway/README.md](./gateway/README.md) for the complete 20-line integratio
 
 ```bash
 pnpm install
-pnpm dev       # Start local dev server (uses local sandbox fallback when VITE_LIVE_CLUSTERS is unset)
+pnpm dev       # Start the dev server; without configured gateways, the view remains empty
 pnpm typecheck # Strict TypeScript verification
 pnpm build     # Output static SPA to dist/
 ```
@@ -84,6 +86,14 @@ To bind a static build directly to your live Vivid Gateways (gateway-supplied da
 VITE_LIVE_CLUSTERS='[{"id":"prod","name":"vivid-prod","displayName":"vivid-prod","environment":"production","accessMode":"readonly","endpointUrl":"https://api.example.com/vivid/api/v1"}]' \
   pnpm build
 ```
+
+## Interface languages
+
+The interface defaults to **English**, including first visits from a Chinese-language browser. Select **简体中文** in the header to switch to Chinese; the explicit choice is saved locally and restored on the next visit. Switching language preserves the active cluster, selected view, connection, and in-memory credentials. The document language, page title, navigation, observation panels, form validation, tooltips, accessibility labels, and known Gateway event/Canvas labels follow the choice.
+
+Cluster names, Actor kinds/names, node identities, addresses, store values, raw diagnostic payloads, and unknown application messages remain unchanged. Built-in event templates translate only their fixed wording; parameters retain the observed values. The UI does not request extra telemetry or change protocol fields to translate observations.
+
+For bilingual deployment presets, set `displayName` and `description` in English and optionally provide `displayNameZh` and `descriptionZh` in each `VITE_LIVE_CLUSTERS` entry. These captions follow the language choice while cluster IDs and gateway endpoints remain unchanged.
 
 ## Backend API Overview (Protocol v1)
 
@@ -112,7 +122,7 @@ Console only connects to real Admin Gateways. Without configured endpoints it st
 
 Public read-only mode requires `AccessModeReadOnly` plus `AllowAnonymousRead: true` in an embedded gateway. A private or admin gateway requires server-verified credentials. Admin mode without configured credentials fails closed; the reference node refuses to start. Roles and explicit `clusterScopes` are enforced for both HTTP and WebSocket before data is returned. An empty scope grants no cluster access. Read-only mode forbids writes even with an administrator token. `/health` exposes access-policy discovery without login; it grants no access to snapshots.
 
-The browser stores connection bookmarks and theme preferences, never credentials or generated identities. A token is held in memory and sent only to its verified endpoint. Account provisioning and revocation belong to the server identity system; Console does not issue local tokens. For the reference node, use `VIVID_GATEWAY_ADMIN_TOKEN` or a server-side JSON token file through `VIVID_GATEWAY_TOKENS_FILE` (see [deployment guide](deploy/README.md)). The reusable Gateway accepts a `Tokens` principal map from the embedding application.
+The browser stores connection bookmarks, theme and language preferences, never credentials or generated identities. A token is held in memory and sent only to its verified endpoint. Account provisioning and revocation belong to the server identity system; Console does not issue local tokens. For the reference node, use `VIVID_GATEWAY_ADMIN_TOKEN` or a server-side JSON token file through `VIVID_GATEWAY_TOKENS_FILE` (see [deployment guide](deploy/README.md)). The reusable Gateway accepts a `Tokens` principal map from the embedding application.
 
 ## Observation scope and optional deployment workload
 
@@ -120,7 +130,7 @@ Active telemetry defaults to `VIVID_TELEMETRY_ENABLED=true` at `VIVID_TELEMETRY_
 
 `deploy/workload` is a separate opt-in probe application, disabled by default. `VIVID_DEPLOYMENT_WORKLOAD_ENABLED=true` registers and drives three cluster-unique `VirtualRef("deployment-probe", name)` entities (`cluster`, `region-a`, `region-b`) with actual Raft-backed state saves before replying. `VIVID_DEPLOYMENT_WORKLOAD_INTERVAL` defaults to `900ms`. These are deployment probes, not orders, sessions, rooms or inferred customer traffic. No sample shared-store records are inserted. Generic integrations import `gateway`, without importing this workload.
 
-The reference node emits observed telemetry requests/replies and failed attempts, successful probe request/reply pairs, and native Remoting connection establishment/closure/failure observations as directed animation hints, retaining fractional rates below one message/second. Failure ribbons terminate early and never signal successful delivery. They do not describe routing hops or complete network traffic. Raft/Gossip/migration traffic stays unknown without explicit instrumentation. Ownership query failures are displayed as unverified rather than reusing a historical owner as current.
+The reference node emits observed telemetry requests/replies and failed attempts, successful probe request/reply pairs, and native Remoting connection establishment/closure/failure observations as directed animation hints, retaining fractional rates below one message/second. Failure ribbons terminate early and never signal successful delivery. They do not describe routing hops or complete network traffic. Gossip labels come from collected dispatches and probe timeouts; dispatch does not prove peer receipt. Raft traffic stays unknown without explicit per-edge instrumentation. Ownership-change paths do not represent snapshot-transfer packets. Ownership query failures are displayed as unverified rather than reusing a historical owner as current.
 
 A real bounded `admin.Check` majority read provides state, term, index and an expiry. Leader identity, Gossip reachability and Term 1 do not prove or disprove a majority. Expired, canceled and unavailable observations remain distinct. A successful read check is never authorization for a later operation.
 
@@ -128,8 +138,8 @@ A real bounded `admin.Check` majority read provides state, term, index and an ex
 
 An optional host-side [rehearsal controller](deploy/rehearsal/README.md) performs real joins, graceful exits, restarts, pauses and crashes. Independent randomized schedules overlap naturally while preserving Raft majority constraints. It is independent of the public read-only Console and disabled unless explicitly installed and started by the operator. It includes allowlisted targets, a recovery journal and systemd stop/restart recovery.
 
-Run `pnpm run test:telemetry`, `pnpm run test:shards`, `pnpm run test:auth`, `pnpm run test:topology`, `pnpm build`, `go test ./...`, `go vet ./...`, and `python3 -m unittest discover -s deploy/rehearsal -v`. `scripts/check-collection.ps1` additionally records real TCP/WAL idle and probe-load comparisons. These checks validate their stated contracts, not general application capacity.
+Run `pnpm run test:i18n`, `pnpm run test:stream`, `pnpm run test:telemetry`, `pnpm run test:shards`, `pnpm run test:auth`, `pnpm run test:topology`, `pnpm build`, `go test ./...`, `go vet ./...`, and `python3 -m unittest discover -s deploy/rehearsal -v`. `scripts/check-collection.ps1` additionally records real TCP/WAL idle and probe-load comparisons. These checks validate their stated contracts, not general application capacity.
 
 Node state changes crossfade between observed snapshots; disappearance ghosts are noninteractive. Unobserved drain/fencing progress is null. Session failure windows are caller-specific and cannot be inferred as a global node countdown from reachability.
 
-拓扑按机房名和节点地址稳定布局，Leader 变化只更新角色和协调变更提示。节点状态、机房大小和位置均平滑过渡，并支持系统减少动态效果设置。协调面板与拓扑保留真实 Leader / Term 最近变化，投票过程是否可见取决于实际采样。部署调度支持新机房进出、非投票容器驱逐重建、按真实宿主排空 Actor 迁移，详见 [部署调度说明](deploy/rehearsal/README.md)。
+Topology placement is stable by region name and node address. Leader changes update roles and coordination notices without rearranging regions. Nodes and regions transition smoothly and respect reduced-motion preferences. Recent observed Leader / Term changes remain visible; voting messages appear only if actually collected. The rehearsal supports region joins/exits, worker eviction and recreation, and draining confirmed Actor hosts; see the [rehearsal guide](deploy/rehearsal/README.md).

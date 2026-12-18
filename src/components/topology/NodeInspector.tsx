@@ -1,3 +1,4 @@
+import { getLocale, t } from '@/i18n/locale';
 import { hasNodeRate } from '@/utils/telemetry';
 import {
   ArrowRightLeft,
@@ -62,7 +63,7 @@ export function NodeInspector() {
         <button
           type="button"
           onClick={() => setSelectedNodeId(null)}
-          aria-label="关闭节点检视器"
+          aria-label={t('关闭节点检视器')}
           className="rounded p-1 hover:opacity-80"
           style={{ color: 'var(--text-muted)' }}
         >
@@ -100,8 +101,8 @@ export function NodeInspector() {
             }}
           >
             <div className="flex items-center justify-between font-medium" style={{ color: 'var(--status-leaving)' }}>
-              <span>{node.status === 'LEAVING' ? '正在排空虚拟 Actor 并重定向流量' : 'Gossip 视图收尾退出中'}</span>
-              <span className="font-mono-tabular">{node.drainProgress == null ? '进度未观测' : `${Math.round(node.drainProgress * 100)}%`}</span>
+              <span>{node.status === 'LEAVING' ? t('正在排空虚拟 Actor 并重定向流量') : t('Gossip 视图收尾退出中')}</span>
+              <span className="font-mono-tabular">{node.drainProgress == null ? t('进度未观测') : `${Math.round(node.drainProgress * 100)}%`}</span>
             </div>
             {node.drainProgress != null && (
               <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-black/20">
@@ -123,12 +124,11 @@ export function NodeInspector() {
             }}
           >
             <div className="flex items-center justify-between font-medium" style={{ color: 'var(--status-error)' }}>
-              <span>会话封禁观测</span>
-              <span className="font-mono-tabular">{node.fenceProgress == null ? '未观测' : `${Math.round(node.fenceProgress * 100)}%`}</span>
+              <span> {t('会话封禁观测')} </span>
+              <span className="font-mono-tabular">{node.fenceProgress == null ? t('未观测') : `${Math.round(node.fenceProgress * 100)}%`}</span>
             </div>
             <p className="mt-1.5 text-[11px] leading-relaxed" style={{color: 'var(--text-secondary)'}}>
-              当前只确认网关探测失联。会话封禁由调用方对续约版本连续观察并经多数派复核后触发；框架未公开该观察窗口，无法提供统一倒计时。实际请求失败与恢复见事件记录。
-            </p>
+               {t('当前只确认网关探测失联。会话封禁由调用方对续约版本连续观察并经多数派复核后触发；框架未公开该观察窗口，无法提供统一倒计时。实际请求失败与恢复见事件记录。')} </p>
           </div>
         )}
 
@@ -141,8 +141,7 @@ export function NodeInspector() {
             icon={<ArrowRightLeft className="h-3.5 w-3.5" />}
             onClick={() => drainNode(node.id)}
           >
-            优雅排空退出
-          </Button>
+             {t('优雅排空退出')} </Button>
         </div>
 
         {/* Metadata table */}
@@ -153,48 +152,45 @@ export function NodeInspector() {
             borderColor: 'var(--border-subtle)',
           }}
         >
-          <InfoRow label="声明机房 (DataCenter)" value={node.dataCenter} mono />
-          <InfoRow label="Vivid 运行时版本" value={node.version} mono />
-          <InfoRow label="启动加入时间" value={formatRelativeTime(node.createdAt)} mono />
-          <InfoRow label="成员版本 (Revision)" value={`v${node.revision}`} mono />
-          <InfoRow label="遥测请求 RTT / 种子" value={`${node.remoting.rttMs} ms · ${node.isSeed ? 'Seed' : 'Peer'}`} mono />
+          <InfoRow label={t('声明机房 (DataCenter)')} value={node.dataCenter} mono />
+          <InfoRow label={t('Vivid 运行时版本')} value={node.version} mono />
+          <InfoRow label={t('启动加入时间')} value={formatRelativeTime(node.createdAt)} mono />
+          <InfoRow label={t('成员版本 (Revision)')} value={`v${node.revision}`} mono />
+          <InfoRow label={t('遥测请求 RTT / 种子')} value={`${node.remoting.rttMs} ms · ${node.isSeed ? 'Seed' : 'Peer'}`} mono />
         </div>
 
         {/* Remoting & Runtime metrics */}
         <div>
           <h4 className="mb-2 text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>
-            Remoting 与运行时负载
-          </h4>
+             {t('Remoting 与运行时负载')} </h4>
           <div className="grid grid-cols-2 gap-2">
-            <StatBox label="内部 Actor 处理" value={!hasNodeRate(node, activeCluster.gateway.mode === 'live', Date.now(), activeCluster.gateway.pollIntervalMs) ? '未观测' : `${node.runtime.internalActorProcessedPerSec} msg/s`} />
-            <StatBox label="存活 Actor" value={String(node.runtime.aliveActors)} />
+            <StatBox label={t('内部 Actor 处理')} value={!hasNodeRate(node, activeCluster.gateway.mode === 'live', Date.now(), activeCluster.gateway.pollIntervalMs) ? t('未观测') : `${node.runtime.internalActorProcessedPerSec} msg/s`} />
+            <StatBox label={t('存活 Actor')} value={String(node.runtime.aliveActors)} />
             <StatBox
-              label="入/出站信封速率"
-              value={!hasNodeRate(node, activeCluster.gateway.mode === 'live', Date.now(), activeCluster.gateway.pollIntervalMs) ? '未观测' : `${node.remoting.envelopsRecvPerSec}/${node.remoting.envelopsSentPerSec}/s`}
+              label={t('入/出站信封速率')}
+              value={!hasNodeRate(node, activeCluster.gateway.mode === 'live', Date.now(), activeCluster.gateway.pollIntervalMs) ? t('未观测') : `${node.remoting.envelopsRecvPerSec}/${node.remoting.envelopsSentPerSec}/s`}
             />
             <StatBox
-              label="Go 堆 / 资源限额"
-              value={`${node.runtime.memoryUsedMB} / ${node.runtime.memoryLimitMB || '未知'} MiB`}
+              label={t('Go 堆 / 资源限额')}
+              value={`${node.runtime.memoryUsedMB} / ${node.runtime.memoryLimitMB || t('未知')} MiB`}
             />
-            <StatBox label="累计发送流量" value={formatBytes(node.remoting.bytesSentTotal)} />
-            <StatBox label="待发队列 / 死信" value={`${node.remoting.pendingEnvelops} / ${node.runtime.deathLettersTotal}`} />
+            <StatBox label={t('累计发送流量')} value={formatBytes(node.remoting.bytesSentTotal)} />
+            <StatBox label={t('待发队列 / 死信')} value={`${node.remoting.pendingEnvelops} / ${node.runtime.deathLettersTotal}`} />
           </div>
         </div>
 
         {activeCluster.gateway.mode === 'live' && (
           <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-            采样：{node.runtime.sampledAt ? new Date(node.runtime.sampledAt).toLocaleTimeString() : '未观测'} ·
-            窗口 {node.runtime.windowMs || '—'} ms。内部消息含采集开销；未观测的资源限制不推测为默认值。
-          </p>
+             {t('采样：')} {node.runtime.sampledAt ? new Date(node.runtime.sampledAt).toLocaleTimeString(getLocale()) : t('未观测')}  {t('·\r\n            窗口')} {node.runtime.windowMs || '—'}  {t('ms。内部消息含采集开销；未观测的资源限制不推测为默认值。')} </p>
         )}
         {/* Hosted Virtual Actors */}
         <div>
           <div className="mb-2 flex items-center justify-between">
             <h4 className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>
-              托管的虚拟 Actor ({hostedActors.length})
+               {t('托管的虚拟 Actor (')} {hostedActors.length})
             </h4>
             <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              {node.hostsVirtualActors ? '接受激活' : '仅协调不托管'}
+              {node.hostsVirtualActors ? t('接受激活') : t('仅协调不托管')}
             </span>
           </div>
 
@@ -203,8 +199,7 @@ export function NodeInspector() {
               className="rounded-md border border-dashed px-3 py-4 text-center text-[11px]"
               style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
             >
-              当前节点未托管活跃虚拟 Actor
-            </div>
+               {t('当前节点未托管活跃虚拟 Actor')} </div>
           ) : (
             <div className="space-y-2">
               {hostedActors.map((va) => {

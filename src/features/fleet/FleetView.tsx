@@ -1,3 +1,5 @@
+import { clusterDescription, clusterLabel } from '@/i18n/cluster';
+import { t, getLocale } from '@/i18n/locale';
 import { internalProcessing, quorumHealth } from '@/utils/telemetry';
 import { useMemo, useState } from 'react';
 import {
@@ -44,11 +46,11 @@ export function FleetView() {
       if (!q) return true;
       return (
         c.name.toLowerCase().includes(q) ||
-        c.displayName.toLowerCase().includes(q) ||
+        clusterLabel(c).toLowerCase().includes(q) ||
         c.gateway.endpointUrl.toLowerCase().includes(q)
       );
     });
-  }, [clusters, query, envFilter]);
+  }, [clusters, query, envFilter, getLocale()]);
 
   const totals = useMemo(() => {
     let upNodes = 0;
@@ -67,7 +69,7 @@ export function FleetView() {
       if (quorumHealth(c) === null) unknownQuorums += 1;
     }
     return { upNodes, totalNodes, totalActors, totalMsg, healthyQuorums, unknownQuorums };
-  }, [clusters]);
+  }, [clusters, getLocale()]);
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
@@ -77,26 +79,26 @@ export function FleetView() {
         style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
       >
         <MetricChip
-          label="受管集群总数"
+          label={t('受管集群总数')}
           value={clusters.length}
-          subvalue={`${totals.healthyQuorums} 已验证正常 · ${totals.unknownQuorums} 未验证`}
+          subvalue={t('{0} 已验证正常 · {1} 未验证', totals.healthyQuorums, totals.unknownQuorums)}
           accent="var(--brand-gold)"
           icon={<Layers className="h-3.5 w-3.5" />}
         />
         <MetricChip
-          label="全局在线节点"
+          label={t('全局在线节点')}
           value={`${totals.upNodes}/${totals.totalNodes}`}
           accent="var(--status-up)"
           icon={<Server className="h-3.5 w-3.5" />}
         />
         <MetricChip
-          label="登记虚拟 Actor"
+          label={t('登记虚拟 Actor')}
           value={totals.totalActors}
           icon={<Box className="h-3.5 w-3.5" />}
         />
         <MetricChip
-          label="内部 Actor 总处理"
-          value={clusters.some(c=>internalProcessing(c).observed>0) ? `${formatCompactNumber(totals.totalMsg)}/s（已采集节点）` : '未观测'}
+          label={t('内部 Actor 总处理')}
+          value={clusters.some(c=>internalProcessing(c).observed>0) ? t('{0}/s（已采集节点）', formatCompactNumber(totals.totalMsg)) : t('未观测')}
           accent="var(--flow-business)"
           icon={<Activity className="h-3.5 w-3.5" />}
         />
@@ -105,19 +107,18 @@ export function FleetView() {
       {/* Main content */}
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         <Panel
-          title="多集群管理"
-          subtitle="统一管理多个独立的 Vivid 逻辑集群，支持随时接入真实 Admin Gateway 或切换活跃上下文"
+          title={t('多集群管理')}
+          subtitle={t('统一管理多个独立的 Vivid 逻辑集群，支持随时接入真实 Admin Gateway 或切换活跃上下文')}
           actions={
             <Button
               variant="primary"
               size="sm"
               disabled={!canManageClusters}
-              title={canManageClusters ? '接入一个新的 Vivid Admin Gateway' : '仅管理员或运维角色可变更受管集群列表'}
+              title={canManageClusters ? t('接入一个新的 Vivid Admin Gateway') : t('仅管理员或运维角色可变更受管集群列表')}
               icon={<Plus className="h-3.5 w-3.5" />}
               onClick={() => setAddClusterOpen(true)}
             >
-              接入新集群
-            </Button>
+               {t('接入新集群')} </Button>
           }
         >
           {/* Filters */}
@@ -128,7 +129,7 @@ export function FleetView() {
             <SearchInput
               value={query}
               onChange={setQuery}
-              placeholder="按集群名称或 Gateway 地址搜索…"
+              placeholder={t('按集群名称或 Gateway 地址搜索…')}
               className="w-full max-w-xs"
             />
             <div className="flex items-center gap-1.5 text-xs">
@@ -144,7 +145,7 @@ export function FleetView() {
                     color: envFilter === env ? 'var(--brand-gold)' : 'var(--text-secondary)',
                   }}
                 >
-                  {env === 'all' ? '全部环境' : env}
+                  {env === 'all' ? t('全部环境') : env}
                 </button>
               ))}
             </div>
@@ -153,8 +154,8 @@ export function FleetView() {
           {filtered.length === 0 ? (
             <EmptyState
               icon={<Layers className="h-5 w-5" />}
-              title="没有匹配的集群"
-              description="调整搜索条件，或点击右上角接入一个新的 Vivid 集群。"
+              title={t('没有匹配的集群')}
+              description={t('调整搜索条件，或点击右上角接入一个新的 Vivid 集群。')}
             />
           ) : (
             <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
@@ -177,7 +178,7 @@ export function FleetView() {
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono-tabular text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
-                          {cluster.displayName}
+                          {clusterLabel(cluster)}
                         </span>
                         <Badge tone={cluster.gateway.mode === 'live' ? 'up' : 'gold'} mono>
                           LIVE
@@ -191,11 +192,11 @@ export function FleetView() {
                             mTLS
                           </Badge>
                         )}
-                        {isActive && <Badge tone="gold">当前活跃</Badge>}
+                        {isActive && <Badge tone="gold"> {t('当前活跃')} </Badge>}
                       </div>
 
                       <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                        {cluster.description}
+                        {clusterDescription(cluster)}
                       </p>
 
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
@@ -210,16 +211,14 @@ export function FleetView() {
                       <div className="grid grid-cols-3 gap-4 text-right text-xs">
                         <div>
                           <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
-                            在线节点
-                          </div>
+                             {t('在线节点')} </div>
                           <div className="font-mono-tabular font-semibold" style={{ color: 'var(--text-primary)' }}>
                             {upCount}/{cluster.nodes.length}
                           </div>
                         </div>
                         <div>
                           <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
-                            Raft 多数派
-                          </div>
+                             {t('Raft 多数派')} </div>
                           <div
                             className="font-mono-tabular inline-flex items-center gap-1 font-semibold"
                             style={{
@@ -234,10 +233,9 @@ export function FleetView() {
                         </div>
                         <div>
                           <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
-                            内部消息处理
-                          </div>
+                             {t('内部消息处理')} </div>
                           <div className="font-mono-tabular font-semibold" style={{ color: 'var(--flow-business)' }}>
-                            {internalProcessing(cluster).observed ? `${formatCompactNumber(msgRate)}/s · ${internalProcessing(cluster).observed}/${cluster.nodes.length}节点` : '未观测'}
+                            {internalProcessing(cluster).observed ? t('{0}/s · {1}/{2}节点', formatCompactNumber(msgRate), internalProcessing(cluster).observed, cluster.nodes.length) : t('未观测')}
                           </div>
                         </div>
                       </div>
@@ -252,14 +250,13 @@ export function FleetView() {
                             setActiveView('topology');
                           }}
                         >
-                          查看拓扑
-                        </Button>
+                           {t('查看拓扑')} </Button>
                         {clusters.length > 1 && (
                           <Button
                             size="xs"
                             variant="ghost"
                             icon={<Trash2 className="h-3.5 w-3.5" />}
-                            aria-label={`移除集群 ${cluster.displayName}`}
+                            aria-label={t('移除集群 {0}', clusterLabel(cluster))}
                             onClick={() => removeCluster(cluster.id)}
                           />
                         )}

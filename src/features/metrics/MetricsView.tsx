@@ -1,3 +1,6 @@
+import { clusterLabel } from '@/i18n/cluster';
+import { observationText } from '@/i18n/observation';
+import { t, getLocale } from '@/i18n/locale';
 import { useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Panel } from '@/components/ui/Panel';
@@ -22,12 +25,12 @@ export function MetricsView() {
       if (severity !== 'all' && evt.severity !== severity) return false;
       if (!q) return true;
       return (
-        evt.summary.toLowerCase().includes(q) ||
-        evt.detail.toLowerCase().includes(q) ||
+        observationText(evt.summary).toLowerCase().includes(q) ||
+        observationText(evt.detail).toLowerCase().includes(q) ||
         evt.type.toLowerCase().includes(q)
       );
     });
-  }, [activeCluster.events, query, severity]);
+  }, [activeCluster.events, query, severity, getLocale()]);
 
   const live = activeCluster.gateway.mode === 'live';
   const fresh = latest != null && Date.now() - latest.timestamp <= Math.max(
@@ -40,59 +43,59 @@ export function MetricsView() {
   const charts = [
     {
       metricName: 'messages_processed_total',
-      title: '内部 Actor 消息处理（含采集）',
-      value: rateKnown ? `${formatCompactNumber(latest?.internalActorProcessedPerSec ?? 0)} /s` : '未观测',
+      title: t('内部 Actor 消息处理（含采集）'),
+      value: rateKnown ? `${formatCompactNumber(latest?.internalActorProcessedPerSec ?? 0)} /s` : t('未观测'),
       data: rateHistory.map((sample) => sample.internalActorProcessedPerSec),
       color: 'var(--flow-business)',
     },
     {
       metricName: 'remoting_envelop_sent_total',
-      title: '跨节点 Remoting Envelop',
-      value: rateKnown ? `${formatCompactNumber(latest?.remotingEnvelopsPerSec ?? 0)} /s` : '未观测',
+      title: t('跨节点 Remoting Envelop'),
+      value: rateKnown ? `${formatCompactNumber(latest?.remotingEnvelopsPerSec ?? 0)} /s` : t('未观测'),
       data: rateHistory.map((sample) => sample.remotingEnvelopsPerSec),
       color: 'var(--flow-gossip)',
     },
     {
       metricName: 'remoting_bytes_sent_total',
-      title: 'Remoting 字节吞吐',
-      value: rateKnown ? `${formatBytes(latest?.remotingBytesPerSec ?? 0)}/s` : '未观测',
+      title: t('Remoting 字节吞吐'),
+      value: rateKnown ? `${formatBytes(latest?.remotingBytesPerSec ?? 0)}/s` : t('未观测'),
       data: rateHistory.map((sample) => sample.remotingBytesPerSec),
       color: 'var(--brand-gold)',
     },
     {
       metricName: 'alive_actor_count',
-      title: '集群存活 Actor 数',
-      value: sampleKnown ? String(latest?.aliveActors ?? 0) : '未观测',
+      title: t('集群存活 Actor 数'),
+      value: sampleKnown ? String(latest?.aliveActors ?? 0) : t('未观测'),
       data: sampledHistory.map((sample) => sample.aliveActors),
       color: 'var(--status-up)',
     },
     {
       metricName: 'remoting_pending_envelops',
-      title: '出站待发 Envelop 队列',
-      value: sampleKnown ? String(latest?.pendingEnvelops ?? 0) : '未观测',
+      title: t('出站待发 Envelop 队列'),
+      value: sampleKnown ? String(latest?.pendingEnvelops ?? 0) : t('未观测'),
       data: sampledHistory.map((sample) => sample.pendingEnvelops),
       color: 'var(--status-leaving)',
     },
     {
       metricName: 'coordination_storage_duration_seconds',
-      title: '协调存储耗时（未采集时未知）',
-      value: latest?.coordinationLatencyMs == null ? '未观测' : `${latest.coordinationLatencyMs.toFixed(1)} ms`,
+      title: t('协调存储耗时（未采集时未知）'),
+      value: latest?.coordinationLatencyMs == null ? t('未观测') : `${latest.coordinationLatencyMs.toFixed(1)} ms`,
       data: history.flatMap((h) => h.coordinationLatencyMs == null ? [] : [h.coordinationLatencyMs]),
       color: 'var(--brand-gold-soft)',
     },
     {
       metricName: 'business_requests',
-      title: `业务请求（${latest?.businessScope ?? '未埋点'}）`,
+      title: t('业务请求（{0}）', latest?.businessScope ?? t('未埋点')),
       value: !rateKnown || latest?.businessRequestsPerSec == null
-        ? '未观测' : `${formatCompactNumber(latest.businessRequestsPerSec)}/s`,
+        ? t('未观测') : `${formatCompactNumber(latest.businessRequestsPerSec)}/s`,
       data: rateHistory.flatMap((sample) => sample.businessRequestsPerSec == null ? [] : [sample.businessRequestsPerSec]),
       color: 'var(--flow-business)',
     },
     {
       metricName: 'admission_rejected',
-      title: 'Remoting 准入拒绝',
+      title: t('Remoting 准入拒绝'),
       value: !rateKnown || latest?.admissionRejectedPerSec == null
-        ? '未观测' : `${formatCompactNumber(latest.admissionRejectedPerSec)}/s`,
+        ? t('未观测') : `${formatCompactNumber(latest.admissionRejectedPerSec)}/s`,
       data: rateHistory.flatMap((sample) => sample.admissionRejectedPerSec == null ? [] : [sample.admissionRejectedPerSec]),
       color: 'var(--status-error)',
     },
@@ -102,12 +105,7 @@ export function MetricsView() {
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto p-4">
       <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
         {live ? <>
-          主动遥测：{activeCluster.telemetry?.enabled ? '开启' : '关闭或未报告'} ·
-          部署探测负载：{activeCluster.telemetry?.deploymentWorkloadEnabled ? '开启（真实请求）' : '关闭'} ·
-          有效速率节点 {latest?.rateSampledNodes ?? 0}/{latest?.expectedNodes ?? 0} ·
-          各节点采样窗口并集 {latest?.windowStart || '—'}–{latest?.windowEnd || '—'} ms。
-          采集请求计入内部 Actor 与网络计数，业务请求只包含声明的埋点范围。
-        </> : '请连接真实网关后查看观测数据。'}
+           {t('主动遥测：')} {activeCluster.telemetry?.enabled ? t('开启') : t('关闭或未报告')}  {t('·\r\n          部署探测负载：')} {activeCluster.telemetry?.deploymentWorkloadEnabled ? t('开启（真实请求）') : t('关闭')}  {t('·\r\n          有效速率节点')} {latest?.rateSampledNodes ?? 0}/{latest?.expectedNodes ?? 0}  {t('·\r\n          各节点采样窗口并集')} {latest?.windowStart || '—'}–{latest?.windowEnd || '—'}  {t('ms。\r\n          采集请求计入内部 Actor 与网络计数，业务请求只包含声明的埋点范围。')} </> : t('请连接真实网关后查看观测数据。')}
       </p>
       {/* Live pkg/metrics charts grid */}
       <div className="grid shrink-0 grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -118,15 +116,15 @@ export function MetricsView() {
             style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
           >
             <div className="flex items-start justify-between gap-2">
-              <div>
+              <div className="min-w-0">
                 <div className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
                   {chart.title}
                 </div>
-                <div className="font-mono-tabular mt-0.5 text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
+                <div className="font-mono-tabular mt-0.5 break-all text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
                   {chart.metricName}
                 </div>
               </div>
-              <span className="font-mono-tabular text-sm font-bold" style={{ color: chart.color }}>
+              <span className="font-mono-tabular shrink-0 whitespace-nowrap text-sm font-bold" style={{ color: chart.color }}>
                 {chart.value}
               </span>
             </div>
@@ -135,8 +133,7 @@ export function MetricsView() {
                 <Sparkline data={chart.data} color={chart.color} height={72} label={chart.title} />
               ) : (
                 <div className="flex h-[72px] items-center text-xs" style={{ color: 'var(--text-muted)' }}>
-                  等待至少两个有效样本
-                </div>
+                   {t('等待至少两个有效样本')} </div>
               )}
             </div>
           </div>
@@ -146,8 +143,8 @@ export function MetricsView() {
       {/* EventStream full log */}
       <Panel
         className="min-h-[280px] flex-1"
-        title={`EventStream 完整事件追踪 · ${activeCluster.displayName}`}
-        subtitle="实时记录成员视图变更、可达性探测、虚拟 Actor 迁徙/接管与协调角色事件"
+        title={t('EventStream 完整事件追踪 · {0}', clusterLabel(activeCluster))}
+        subtitle={t('实时记录成员视图变更、可达性探测、虚拟 Actor 迁徙/接管与协调角色事件')}
         bodyClassName="flex flex-col overflow-hidden"
       >
         <div
@@ -157,7 +154,7 @@ export function MetricsView() {
           <SearchInput
             value={query}
             onChange={setQuery}
-            placeholder="过滤事件类型、节点名或摘要…"
+            placeholder={t('过滤事件类型、节点名或摘要…')}
             className="w-full max-w-xs"
           />
           <div className="flex items-center gap-1.5">
@@ -173,7 +170,7 @@ export function MetricsView() {
                   color: severity === sev ? 'var(--brand-gold)' : 'var(--text-secondary)',
                 }}
               >
-                {sev === 'all' ? '全部级别' : sev}
+                {{ all: t('全部级别'), info: t('信息'), success: t('成功'), warning: t('警告'), error: t('错误') }[sev]}
               </button>
             ))}
           </div>
@@ -190,10 +187,10 @@ export function MetricsView() {
               </Badge></span>
               <div className="min-w-0 flex-1">
                 <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
-                  {evt.summary}
+                  {observationText(evt.summary)}
                 </span>
                 <span className="ml-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                  {evt.detail}
+                  {observationText(evt.detail)}
                 </span>
               </div>
             </div>

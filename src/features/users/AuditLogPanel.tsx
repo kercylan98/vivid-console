@@ -1,3 +1,5 @@
+import { observationText } from '@/i18n/observation';
+import { t } from '@/i18n/locale';
 import { Check, Minus } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Panel } from '@/components/ui/Panel';
@@ -16,16 +18,15 @@ export function AuditLogPanel() {
       {/* Permission Matrix */}
       <div className="min-h-0 xl:col-span-5 xl:flex xl:flex-col">
         <Panel
-          title="RBAC 角色权限矩阵"
-          subtitle="前后端统一权限定义，与 Go Gateway 中间件 1:1 映射"
+          title={t('RBAC 角色权限矩阵')}
+          subtitle={t('前后端统一权限定义，与 Go Gateway 中间件 1:1 映射')}
           bodyClassName="overflow-y-auto"
         >
           <table className="w-full border-collapse text-left text-xs">
             <thead className="sticky top-0" style={{ backgroundColor: 'var(--bg-elevated)' }}>
               <tr className="border-b" style={{ borderColor: 'var(--border-subtle)' }}>
                 <th className="px-3 py-2 text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                  权限项
-                </th>
+                   {t('权限项')} </th>
                 {ROLES.map((r) => (
                   <th
                     key={r}
@@ -70,8 +71,8 @@ export function AuditLogPanel() {
       {/* Audit log stream */}
       <div className="min-h-0 xl:col-span-7 xl:flex xl:flex-col">
         <Panel
-          title={`安全操作审计日志 (${auditLogs.length})`}
-          subtitle="自动记录身份切换、角色变更、令牌签发吊销及集群高危操作"
+          title={t('安全操作审计日志 ({0})', auditLogs.length)}
+          subtitle={t('自动记录身份切换、角色变更、令牌签发吊销及集群高危操作')}
           bodyClassName="divide-y overflow-y-auto"
         >
           {auditLogs.map((log) => (
@@ -100,7 +101,7 @@ export function AuditLogPanel() {
                   {log.target}
                 </span>
                 <span className="ml-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                  {log.detail}
+                  {observationText(log.detail)}
                 </span>
               </div>
             </div>

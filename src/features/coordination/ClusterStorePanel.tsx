@@ -1,3 +1,4 @@
+import { t, getLocale } from '@/i18n/locale';
 import { useMemo, useState, type FormEvent } from 'react';
 import { KeyRound, Plus, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
@@ -15,13 +16,13 @@ export function ClusterStorePanel() {
 
   const namespaces = useMemo(
     () => Array.from(new Set(activeCluster.storeRecords.map((r) => r.namespace))).sort(),
-    [activeCluster.storeRecords]
+    [activeCluster.storeRecords, getLocale()]
   );
 
   const visibleRecords = useMemo(
     () =>
       activeCluster.storeRecords.filter((r) => nsFilter === 'ALL' || r.namespace === nsFilter),
-    [activeCluster.storeRecords, nsFilter]
+    [activeCluster.storeRecords, nsFilter, getLocale()]
   );
 
   const totalBytes = activeCluster.storeRecords.reduce((s, r) => s + r.sizeBytes, 0);
@@ -36,12 +37,11 @@ export function ClusterStorePanel() {
 
   return (
     <Panel
-      title="集群共享存储 (Cluster().Store)"
-      subtitle="按命名空间执行 Create / CompareAndSwap / Delete，所有写入均需多数派提交"
+      title={t('集群共享存储 (Cluster().Store)')}
+      subtitle={t('按命名空间执行 Create / CompareAndSwap / Delete，所有写入均需多数派提交')}
       actions={
         <span className="font-mono-tabular text-[11px]" style={{ color: 'var(--text-muted)' }}>
-          已跟踪 {activeCluster.storeRecords.length} 条 · {formatBytes(totalBytes)} 载荷
-        </span>
+           {t('已跟踪')} {activeCluster.storeRecords.length}  {t('条 ·')} {formatBytes(totalBytes)}  {t('载荷')} </span>
       }
       bodyClassName="flex flex-col overflow-hidden"
     >
@@ -55,7 +55,7 @@ export function ClusterStorePanel() {
           value={namespace}
           onChange={(e) => setNamespace(e.target.value)}
           placeholder="namespace"
-          aria-label="命名空间"
+          aria-label={t('命名空间')}
           className="font-mono-tabular h-8 rounded-md border px-2.5 outline-none sm:col-span-2"
           style={{
             backgroundColor: 'var(--bg-surface)',
@@ -66,8 +66,8 @@ export function ClusterStorePanel() {
         <input
           value={key}
           onChange={(e) => setKey(e.target.value)}
-          placeholder="key (如 rooms/1001)"
-          aria-label="键名"
+          placeholder={t('key (如 rooms/1001)')}
+          aria-label={t('键名')}
           className="font-mono-tabular h-8 rounded-md border px-2.5 outline-none sm:col-span-3"
           style={{
             backgroundColor: 'var(--bg-surface)',
@@ -78,8 +78,8 @@ export function ClusterStorePanel() {
         <input
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          placeholder='value (如 {"status":"started"})'
-          aria-label="值"
+          placeholder={t('value (如 {"status":"started"})')}
+          aria-label={t('值')}
           className="font-mono-tabular h-8 rounded-md border px-2.5 outline-none sm:col-span-5"
           style={{
             backgroundColor: 'var(--bg-surface)',
@@ -95,8 +95,7 @@ export function ClusterStorePanel() {
           disabled={isReadOnly || !key.trim() || activeCluster.coordination.quorumHealthy === false}
           icon={<Plus className="h-3.5 w-3.5" />}
         >
-          CAS 写入
-        </Button>
+           {t('CAS 写入')} </Button>
       </form>
 
       {/* Namespace filter pills */}
@@ -116,7 +115,7 @@ export function ClusterStorePanel() {
               color: nsFilter === ns ? 'var(--brand-gold)' : 'var(--text-secondary)',
             }}
           >
-            {ns === 'ALL' ? '全部命名空间' : ns}
+            {ns === 'ALL' ? t('全部命名空间') : ns}
           </button>
         ))}
       </div>
@@ -163,13 +162,12 @@ export function ClusterStorePanel() {
                   setValue(rec.value);
                 }}
               >
-                编辑
-              </Button>
+                 {t('编辑')} </Button>
               <Button
                 size="xs"
                 variant="ghost"
                 disabled={isReadOnly || activeCluster.coordination.quorumHealthy === false}
-                aria-label={`删除 ${rec.namespace}/${rec.key}`}
+                aria-label={t('删除 {0}/{1}', rec.namespace, rec.key)}
                 icon={<Trash2 className="h-3.5 w-3.5" />}
                 onClick={() => deleteStore(rec.namespace, rec.key)}
               />

@@ -1,3 +1,6 @@
+import { clusterLabel } from '@/i18n/cluster';
+import { observationText } from '@/i18n/observation';
+import { t, getLocale } from '@/i18n/locale';
 import { useMemo, useState } from 'react';
 import { ArrowRightLeft, Box, Network } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
@@ -24,7 +27,7 @@ export function VirtualActorsView() {
 
   const kinds = useMemo(
     () => Array.from(new Set(activeCluster.virtualActors.map((va) => va.kind))).sort(),
-    [activeCluster.virtualActors]
+    [activeCluster.virtualActors, getLocale()]
   );
 
   const filtered = useMemo(() => {
@@ -35,15 +38,15 @@ export function VirtualActorsView() {
       if (!q) return true;
       return (
         va.id.toLowerCase().includes(q) ||
-        va.stateSummary.toLowerCase().includes(q) ||
+        observationText(va.stateSummary).toLowerCase().includes(q) ||
         (va.preferredDataCenter ?? '').toLowerCase().includes(q)
       );
     });
-  }, [activeCluster.virtualActors, query, kindFilter, statusFilter]);
+  }, [activeCluster.virtualActors, query, kindFilter, statusFilter, getLocale()]);
 
   const nodeById = useMemo(
     () => new Map(activeCluster.nodes.map((n) => [n.id, n])),
-    [activeCluster.nodes]
+    [activeCluster.nodes, getLocale()]
   );
 
   const columns: DataColumn<VirtualActorRecord>[] = [
@@ -56,14 +59,14 @@ export function VirtualActorsView() {
             {va.id}
           </div>
           <div className="mt-0.5 truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>
-            {va.stateSummary}
+            {observationText(va.stateSummary)}
           </div>
         </div>
       ),
     },
     {
       key: 'status',
-      header: '归属状态',
+      header: t('归属状态'),
       render: (va) => {
         const meta = VIRTUAL_ACTOR_STATUS_META[va.status];
         return (
@@ -75,7 +78,7 @@ export function VirtualActorsView() {
     },
     {
       key: 'owner',
-      header: '当前托管节点',
+      header: t('当前托管节点'),
       render: (va) => {
         const owner = va.ownerNodeId ? nodeById.get(va.ownerNodeId) : undefined;
         return (
@@ -93,15 +96,14 @@ export function VirtualActorsView() {
                 {owner.name} ({owner.dataCenter})
               </button>
             ) : (
-              <span style={{ color: 'var(--text-muted)' }}>{va.status === 'PASSIVATED' ? '已钝化' : va.status === 'UNKNOWN' ? '归属未确认' : '未映射到节点'}</span>
+              <span style={{ color: 'var(--text-muted)' }}>{va.status === 'PASSIVATED' ? t('已钝化') : va.status === 'UNKNOWN' ? t('归属未确认') : t('未映射到节点')}</span>
             )}
             {owner?.reachability === 'UNREACHABLE' && (
               <div className="mt-0.5 text-[10.5px]" style={{ color: 'var(--status-leaving)' }}>
-                宿主不可达，归属尚未切换
-              </div>
+                 {t('宿主不可达，归属尚未切换')} </div>
             )}
             <div className="font-mono-tabular mt-0.5 truncate text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
-              {va.preferredDataCenter ? `优先 ${va.preferredDataCenter}` : '自动发现'}
+              {va.preferredDataCenter ? t('优先 {0}', va.preferredDataCenter) : t('自动发现')}
             </div>
           </div>
         );
@@ -109,7 +111,7 @@ export function VirtualActorsView() {
     },
     {
       key: 'gen',
-      header: '代次',
+      header: t('代次'),
       align: 'center',
       render: (va) => (
         <Badge tone="gold" mono>
@@ -119,12 +121,12 @@ export function VirtualActorsView() {
     },
     {
       key: 'snapshot',
-      header: '快照大小',
+      header: t('快照大小'),
       render: (va) => {
         return (
           <div className="w-24">
             <div className="font-mono-tabular flex justify-between text-[11px]">
-              <span style={{ color: 'var(--text-primary)' }}>{activeCluster.gateway.mode === 'live' && !va.stateObserved ? '未观测' : formatBytes(va.snapshotBytes)}</span>
+              <span style={{ color: 'var(--text-primary)' }}>{activeCluster.gateway.mode === 'live' && !va.stateObserved ? t('未观测') : formatBytes(va.snapshotBytes)}</span>
             </div>
           </div>
         );
@@ -132,15 +134,15 @@ export function VirtualActorsView() {
     },
     {
       key: 'traffic',
-      header: '业务观测值',
+      header: t('业务观测值'),
       align: 'right',
       render: (va) => (
         <div className="font-mono-tabular">
           <div className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-            {activeCluster.gateway.mode === 'live' && !va.stateObserved ? '未观测' : formatCompactNumber(va.messageCount)}
+            {activeCluster.gateway.mode === 'live' && !va.stateObserved ? t('未观测') : formatCompactNumber(va.messageCount)}
           </div>
           <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
-            {va.lastActiveAt ? formatRelativeTime(va.lastActiveAt) : '无业务时间样本'}
+            {va.lastActiveAt ? formatRelativeTime(va.lastActiveAt) : t('无业务时间样本')}
           </div>
         </div>
       ),
@@ -162,8 +164,7 @@ export function VirtualActorsView() {
           <div className="flex items-center gap-2 font-medium" style={{ color: 'var(--status-leaving)' }}>
             <ArrowRightLeft className="h-4 w-4 shrink-0" />
             <span>
-              当前有 {activeCluster.activeFlights.length} 个虚拟 Actor 正在跨节点迁移快照：
-              {activeCluster.activeFlights
+               {t('当前有')} {activeCluster.activeFlights.length}  {t('个虚拟 Actor 正在跨节点迁移快照：')} {activeCluster.activeFlights
                 .map((f) => `${f.actorId} (Gen ${f.previousGeneration}→${f.nextGeneration})`)
                 .join(' · ')}
             </span>
@@ -174,15 +175,14 @@ export function VirtualActorsView() {
             icon={<Network className="h-3.5 w-3.5" />}
             onClick={() => setActiveView('topology')}
           >
-            前往拓扑查看轨迹
-          </Button>
+             {t('前往拓扑查看轨迹')} </Button>
         </div>
       )}
 
       <Panel
         className="min-h-0 flex-1"
-        title={`虚拟 Actor 归属与快照 · ${activeCluster.displayName}`}
-        subtitle="后续逻辑请求按需推进故障接管；宿主不可达不等于旧会话已封禁，无新调用时不会主动激活"
+        title={t('虚拟 Actor 归属与快照 · {0}', clusterLabel(activeCluster))}
+        subtitle={t('后续逻辑请求按需推进故障接管；宿主不可达不等于旧会话已封禁，无新调用时不会主动激活')}
         bodyClassName="flex flex-col overflow-hidden"
       >
         <div
@@ -192,12 +192,12 @@ export function VirtualActorsView() {
           <SearchInput
             value={query}
             onChange={setQuery}
-            placeholder="搜索 kind/name、状态摘要或优先机房…"
+            placeholder={t('搜索 kind/name、状态摘要或优先机房…')}
             className="w-full max-w-xs"
           />
           <div className="flex items-center gap-2">
             <select
-              aria-label="按 Kind 筛选"
+              aria-label={t('按 Kind 筛选')}
               value={kindFilter}
               onChange={(e) => setKindFilter(e.target.value)}
               className="font-mono-tabular h-8 rounded-md border px-2.5 text-xs outline-none"
@@ -207,7 +207,7 @@ export function VirtualActorsView() {
                 color: 'var(--text-primary)',
               }}
             >
-              <option value="ALL">全部 Kind ({kinds.length})</option>
+              <option value="ALL"> {t('全部 Kind (')} {kinds.length})</option>
               {kinds.map((k) => (
                 <option key={k} value={k}>
                   {k}
@@ -215,7 +215,7 @@ export function VirtualActorsView() {
               ))}
             </select>
             <select
-              aria-label="按归属状态筛选"
+              aria-label={t('按归属状态筛选')}
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as 'ALL' | VirtualActorStatus)}
               className="font-mono-tabular h-8 rounded-md border px-2.5 text-xs outline-none"
@@ -225,7 +225,7 @@ export function VirtualActorsView() {
                 color: 'var(--text-primary)',
               }}
             >
-              <option value="ALL">全部状态</option>
+              <option value="ALL"> {t('全部状态')} </option>
               <option value="ACTIVE">ACTIVE</option>
               <option value="MIGRATING">MIGRATING</option>
               <option value="FENCING">FENCING</option>
@@ -242,8 +242,8 @@ export function VirtualActorsView() {
             empty={
               <EmptyState
                 icon={<Box className="h-5 w-5" />}
-                title="没有匹配的虚拟 Actor"
-                description="清除筛选条件，或等待业务调用按需激活新的逻辑身份。"
+                title={t('没有匹配的虚拟 Actor')}
+                description={t('清除筛选条件，或等待业务调用按需激活新的逻辑身份。')}
               />
             }
           />

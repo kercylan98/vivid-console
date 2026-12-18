@@ -1,3 +1,5 @@
+import { observationText } from '@/i18n/observation';
+import { t } from '@/i18n/locale';
 import { useState } from 'react';
 import { ChevronDown, ChevronUp, Radio } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
@@ -28,11 +30,9 @@ export function EventTicker() {
         <div className="flex items-center gap-2">
           <Radio className="h-3.5 w-3.5" style={{ color: 'var(--brand-gold)' }} />
           <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-            EventStream 实时集群事件流
-          </span>
+             {t('EventStream 实时集群事件流')} </span>
           <span className="font-mono-tabular text-[11px]" style={{ color: 'var(--text-muted)' }}>
-            rev #{activeCluster.snapshotRevision} · {activeCluster.events.length} 条记录
-          </span>
+            rev #{activeCluster.snapshotRevision} · {activeCluster.events.length}  {t('条记录')} </span>
         </div>
         <span style={{ color: 'var(--text-muted)' }}>
           {expanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
@@ -53,10 +53,10 @@ export function EventTicker() {
                 {EVENT_TYPE_LABEL[evt.type] ?? evt.type}
               </Badge></span>
               <span className="truncate font-medium" style={{ color: 'var(--text-primary)' }}>
-                {evt.summary}
+                {observationText(evt.summary)}
               </span>
               <span className="hidden truncate text-[11px] xl:inline" style={{ color: 'var(--text-muted)' }}>
-                {evt.detail}
+                {observationText(evt.detail)}
               </span>
             </li>
           ))}

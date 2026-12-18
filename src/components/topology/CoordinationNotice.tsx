@@ -1,8 +1,9 @@
+import { getLocale, t } from '@/i18n/locale';
 import type { CoordinationState } from '@/types/coordination';
 
 export function CoordinationNotice({ coordination }: { coordination: CoordinationState }) {
   const change = coordination.lastTransition;
-  const leader = (id: number) => id ? 'NodeID ' + id : '未知';
+  const leader = (id: number) => id ? 'NodeID ' + id : t('未知');
 
   return (
     <div
@@ -16,18 +17,17 @@ export function CoordinationNotice({ coordination }: { coordination: Coordinatio
     >
       <div className="font-semibold" style={{ color: 'var(--text-primary)' }}>
         Term {coordination.term} · Leader {leader(coordination.leaderNodeId)}
-        {coordination.localRole === 'CANDIDATE' ? ' · 本地正在竞选' : ''}
+        {coordination.localRole === 'CANDIDATE' ? t(' · 本地正在竞选') : ''}
       </div>
       {change && (
         <div className="mt-1">
-          最近协调变化 {new Date(change.observedAt).toLocaleTimeString()} · Term {change.previousTerm} → {change.term}
+           {t('最近协调变化')} {new Date(change.observedAt).toLocaleTimeString(getLocale())} · Term {change.previousTerm} → {change.term}
           <br />
           Leader {leader(change.previousLeaderNodeId)} → {leader(change.leaderNodeId)}
         </div>
       )}
       <div className="mt-1" style={{ color: 'var(--text-muted)' }}>
-        本地真实观测 · 投票报文未采集
-      </div>
+         {t('本地真实观测 · 投票报文未采集')} </div>
     </div>
   );
 }

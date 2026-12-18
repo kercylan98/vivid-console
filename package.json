@@ -13,6 +13,7 @@
     "test:telemetry": "node scripts/test-telemetry.mjs",
     "test:auth": "node scripts/test-auth.mjs",
     "test:stream": "node scripts/test-stream.mjs",
+    "test:i18n": "node scripts/test-i18n.mjs",
     "test:topology": "node scripts/test-topology.mjs"
   },
   "dependencies": {

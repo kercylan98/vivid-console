@@ -1,3 +1,4 @@
+import { t } from '@/i18n/locale';
 import {
   Activity,
   Box,
@@ -30,7 +31,7 @@ export function SidebarNav() {
 
   return (
     <nav
-      aria-label="主导航"
+      aria-label={t('主导航')}
       className="flex w-14 shrink-0 flex-col border-r py-2.5 lg:w-52"
       style={{
         backgroundColor: 'var(--bg-surface)',
@@ -111,7 +112,7 @@ export function SidebarNav() {
           </span>
         </div>
         <div className="mt-1 flex items-center justify-between">
-          <span>集群协议</span>
+          <span> {t('集群协议')} </span>
           <span className="font-mono-tabular" style={{ color: 'var(--text-secondary)' }}>
             Gossip + Raft
           </span>

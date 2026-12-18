@@ -1,3 +1,5 @@
+import { clusterLabel } from '@/i18n/cluster';
+import { t, getLocale } from '@/i18n/locale';
 import { hasNodeRate } from '@/utils/telemetry';
 import { useMemo, useState } from 'react';
 import {
@@ -36,7 +38,7 @@ export function NodesView() {
 
   const dataCenters = useMemo(
     () => Array.from(new Set(activeCluster.nodes.map((n) => n.dataCenter))).sort(),
-    [activeCluster.nodes]
+    [activeCluster.nodes, getLocale()]
   );
 
   const filtered = useMemo(() => {
@@ -52,13 +54,13 @@ export function NodesView() {
         n.dataCenter.toLowerCase().includes(q)
       );
     });
-  }, [activeCluster.nodes, query, dcFilter, statusFilter]);
+  }, [activeCluster.nodes, query, dcFilter, statusFilter, getLocale()]);
 
 
   const columns: DataColumn<ClusterNode>[] = [
     {
       key: 'node',
-      header: '节点实例 / 广告地址',
+      header: t('节点实例 / 广告地址'),
       render: (node) => (
         <div>
           <div className="flex items-center gap-1.5 font-semibold" style={{ color: 'var(--text-primary)' }}>
@@ -73,7 +75,7 @@ export function NodesView() {
     },
     {
       key: 'dc',
-      header: '机房 (DataCenter)',
+      header: t('机房 (DataCenter)'),
       render: (node) => (
         <div>
           <div className="font-mono-tabular font-medium" style={{ color: 'var(--text-primary)' }}>
@@ -87,7 +89,7 @@ export function NodesView() {
     },
     {
       key: 'status',
-      header: '成员生命周期',
+      header: t('成员生命周期'),
       render: (node) => {
         const meta = MEMBER_STATUS_META[node.status];
         return (
@@ -99,7 +101,7 @@ export function NodesView() {
     },
     {
       key: 'reachability',
-      header: '本地可达性',
+      header: t('本地可达性'),
       render: (node) => {
         const meta = nodeReachabilityMeta(node, activeCluster.localNodeId);
         return (
@@ -116,7 +118,7 @@ export function NodesView() {
     },
     {
       key: 'role',
-      header: '协调角色',
+      header: t('协调角色'),
       render: (node) => {
         const meta = COORDINATION_KIND_META[node.coordinationKind];
         return (
@@ -129,40 +131,38 @@ export function NodesView() {
     },
     {
       key: 'actors',
-      header: '虚拟体 / Actor',
+      header: t('虚拟体 / Actor'),
       align: 'right',
       render: (node) => {
         const vaCount = activeCluster.virtualActors.filter((va) => va.ownerNodeId === node.id).length;
         return (
           <div className="font-mono-tabular">
             <div className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-              {vaCount} 虚拟体
-            </div>
+              {vaCount}  {t('虚拟体')} </div>
             <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
-              {node.runtime.sampledAt || activeCluster.gateway.mode !== 'live' ? node.runtime.aliveActors : '未知'} 物理 Actor
-            </div>
+              {node.runtime.sampledAt || activeCluster.gateway.mode !== 'live' ? node.runtime.aliveActors : t('未知')}  {t('物理 Actor')} </div>
           </div>
         );
       },
     },
     {
       key: 'load',
-      header: '内部消息 / 堆',
+      header: t('内部消息 / 堆'),
       align: 'right',
       render: (node) => (
         <div className="font-mono-tabular">
           <div className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-            {!hasNodeRate(node, activeCluster.gateway.mode === 'live', Date.now(), activeCluster.gateway.pollIntervalMs) ? '未观测' : `${formatCompactNumber(node.runtime.internalActorProcessedPerSec)}/s`}
+            {!hasNodeRate(node, activeCluster.gateway.mode === 'live', Date.now(), activeCluster.gateway.pollIntervalMs) ? t('未观测') : `${formatCompactNumber(node.runtime.internalActorProcessedPerSec)}/s`}
           </div>
           <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
-            {node.runtime.sampledAt || activeCluster.gateway.mode !== 'live' ? node.runtime.memoryUsedMB : '未知'} / {node.runtime.memoryLimitMB || '未知'} MiB
+            {node.runtime.sampledAt || activeCluster.gateway.mode !== 'live' ? node.runtime.memoryUsedMB : t('未知')} / {node.runtime.memoryLimitMB || t('未知')} MiB
           </div>
         </div>
       ),
     },
     {
       key: 'actions',
-      header: '操作',
+      header: t('操作'),
       align: 'right',
       render: (node) => {
         const healthy = node.status === 'UP' && node.reachability !== 'UNREACHABLE';
@@ -174,7 +174,7 @@ export function NodesView() {
             <Button
               size="xs"
               variant="ghost"
-              title="在拓扑画布中聚焦该节点"
+              title={t('在拓扑画布中聚焦该节点')}
               icon={<LocateFixed className="h-3.5 w-3.5" />}
               onClick={() => {
                 setSelectedNodeId(node.id);
@@ -189,8 +189,7 @@ export function NodesView() {
                   icon={<ArrowRightLeft className="h-3 w-3" />}
                   onClick={() => drainNode(node.id)}
                 >
-                  排空
-                </Button>
+                   {t('排空')} </Button>
               </>
             )}
           </div>
@@ -203,8 +202,8 @@ export function NodesView() {
     <div className="flex h-full min-h-0 flex-col p-4">
       <Panel
         className="min-h-0 flex-1"
-        title={`集群成员与机房视图 · ${activeCluster.displayName}`}
-        subtitle="区分 Gossip 成员生命周期 (Status) 与本地直接往返观察 (Reachability)，支持实时排空与成员维护"
+        title={t('集群成员与机房视图 · {0}', clusterLabel(activeCluster))}
+        subtitle={t('区分 Gossip 成员生命周期 (Status) 与本地直接往返观察 (Reachability)，支持实时排空与成员维护')}
         bodyClassName="flex flex-col overflow-hidden"
       >
         <div
@@ -214,12 +213,12 @@ export function NodesView() {
           <SearchInput
             value={query}
             onChange={setQuery}
-            placeholder="搜索节点名、实例 ID、广告地址或机房…"
+            placeholder={t('搜索节点名、实例 ID、广告地址或机房…')}
             className="w-full max-w-xs"
           />
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <select
-              aria-label="按机房筛选"
+              aria-label={t('按机房筛选')}
               value={dcFilter}
               onChange={(e) => setDcFilter(e.target.value)}
               className="font-mono-tabular h-8 rounded-md border px-2.5 text-xs outline-none"
@@ -229,7 +228,7 @@ export function NodesView() {
                 color: 'var(--text-primary)',
               }}
             >
-              <option value="ALL">全部机房 ({dataCenters.length})</option>
+              <option value="ALL"> {t('全部机房 (')} {dataCenters.length})</option>
               {dataCenters.map((dc) => (
                 <option key={dc} value={dc}>
                   {dc}
@@ -237,7 +236,7 @@ export function NodesView() {
               ))}
             </select>
             <select
-              aria-label="按生命周期状态筛选"
+              aria-label={t('按生命周期状态筛选')}
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as 'ALL' | ClusterMemberStatus)}
               className="font-mono-tabular h-8 rounded-md border px-2.5 text-xs outline-none"
@@ -247,7 +246,7 @@ export function NodesView() {
                 color: 'var(--text-primary)',
               }}
             >
-              <option value="ALL">全部状态</option>
+              <option value="ALL"> {t('全部状态')} </option>
               <option value="UP">UP</option>
               <option value="JOINING">JOINING</option>
               <option value="LEAVING">LEAVING</option>
@@ -267,8 +266,8 @@ export function NodesView() {
             empty={
               <EmptyState
                 icon={<Server className="h-5 w-5" />}
-                title="没有符合条件的节点"
-                description="请清除筛选条件，或向集群加入新节点。"
+                title={t('没有符合条件的节点')}
+                description={t('请清除筛选条件，或向集群加入新节点。')}
               />
             }
           />

@@ -58,6 +58,8 @@ export interface ManagedCluster {
   name: string;
   displayName: string;
   description: string;
+  displayNameZh?: string;
+  descriptionZh?: string;
   environment: 'production' | 'staging' | 'development';
   gateway: GatewayConfig;
   settings: ClusterSettings;
