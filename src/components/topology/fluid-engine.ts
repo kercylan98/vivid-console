@@ -1,5 +1,5 @@
 import type { ClusterNode } from '@/types/cluster';
-import type { ManagedCluster } from '@/types/console';
+import type { LayerVisibility, ManagedCluster } from '@/types/console';
 import type { FlowVisual, PacketKind } from '@/types/telemetry';
 import type { MigrationReason } from '@/types/virtual-actor';
 import type { DataCenterRegion, Point2D, PositionedNode, TopologyLayout } from '@/utils/geometry';
@@ -65,6 +65,13 @@ export interface FluidMigrationBeam {
   targetProgress: number;
 }
 
+export interface ObservedPath extends FlowVisual {
+  fromNodeId: string;
+  toNodeId: string;
+  kind: PacketKind;
+  observedAt: number;
+}
+
 export interface EdgeFlowHint extends FlowVisual {
   fromNodeId: string;
   toNodeId: string;
@@ -82,6 +89,7 @@ export interface EdgeFlowHint extends FlowVisual {
  */
 export class TopologyFluidEngine {
   private seq = 1;
+  private observedPaths = new Map<string, ObservedPath>();
   private nodeNotices = new Map<string, NodeStateNotice>();
   private seenEventIds = new Set<string>();
   private ribbons: FluidRibbon[] = [];
@@ -99,6 +107,7 @@ export class TopologyFluidEngine {
 
 
   reset() {
+    this.observedPaths.clear();
     this.nodeNotices.clear();
     this.seenEventIds.clear();
     this.ribbons = [];
@@ -118,9 +127,14 @@ export class TopologyFluidEngine {
   /**
    * Injects real-time aggregated EdgeFlowDelta frames received from a Live WebSocket gateway.
    */
-  ingestLiveFlow(fromNodeId: string, toNodeId: string, kind: PacketKind, rate: number, visual: FlowVisual = {}) {
+  ingestLiveFlow(fromNodeId: string, toNodeId: string, kind: PacketKind, rate: number, visual: FlowVisual = {}, visible = true) {
     if (!Number.isFinite(rate) || rate <= 0) return;
     const now = performance.now();
+    const pathKey = JSON.stringify([fromNodeId, toNodeId, kind]);
+    this.observedPaths.delete(pathKey);
+    this.observedPaths.set(pathKey, {...visual, fromNodeId, toNodeId, kind, observedAt: now});
+    if (this.observedPaths.size > 512) this.observedPaths.delete(this.observedPaths.keys().next().value!);
+    if (!visible) return;
     if (!visual.oneShot && visual.outcome !== 'failed' && visual.outcome !== 'closed') {
       this.liveFlowHints = this.liveFlowHints.filter(h => !(h.fromNodeId === fromNodeId && h.toNodeId === toNodeId && h.kind === kind && h.label === visual.label));
       this.liveFlowHints.push({
@@ -142,6 +156,15 @@ export class TopologyFluidEngine {
     if (this.liveFlowHints.length > 96) {
       this.liveFlowHints = this.liveFlowHints.slice(-64);
     }
+  }
+
+  getObservedPaths(layers: LayerVisibility, now = performance.now()): readonly ObservedPath[] {
+    const paths: ObservedPath[] = [];
+    for (const [key, path] of this.observedPaths) {
+      if (now - path.observedAt >= 10000) this.observedPaths.delete(key);
+      else if (layers[path.kind]) paths.push(path);
+    }
+    return paths;
   }
 
   getNodeNotices(): readonly NodeStateNotice[] { return [...this.nodeNotices.values()]; }
@@ -249,6 +272,7 @@ export class TopologyFluidEngine {
       outcome: opts?.outcome,
       count: opts?.count,
       oneShot: opts?.oneShot,
+      dispatchOnly: opts?.dispatchOnly,
       id: this.seq++,
       kind,
       fromNodeId,
@@ -423,7 +447,7 @@ export class TopologyFluidEngine {
 
       if (r.progress >= 1 + r.tailSpan * 0.45) {
         // Spawn gentle arrival absorption ring at target node
-        if (r.outcome !== 'failed' && r.outcome !== 'closed' && this.ripples.length < 28) {
+        if (!r.dispatchOnly && r.outcome !== 'failed' && r.outcome !== 'closed' && this.ripples.length < 28) {
           this.ripples.push({
             id: this.seq++,
             nodeId: r.toNodeId,

@@ -68,7 +68,7 @@ export function TopologyView() {
         <MetricChip
           label="通讯动画"
           value={activeCluster.gateway.mode === 'live' ? activeCluster.telemetry?.trafficObservation === 'observed' ? '已观测' : '未观测' : activeCluster.packets.length}
-          subvalue={activeCluster.gateway.mode === 'live' ? activeCluster.telemetry?.trafficObservation === 'observed' ? '请求 / 应答 / 连接事件' : '等待真实链路采样' : '等待真实数据'}
+          subvalue={activeCluster.gateway.mode === 'live' ? activeCluster.telemetry?.trafficObservation === 'observed' ? 'Gossip / 业务 / 连接事件' : '等待真实链路采样' : '等待真实数据'}
           accent="var(--flow-gossip)"
           icon={<Radio className="h-3.5 w-3.5" />}
         />
@@ -76,9 +76,15 @@ export function TopologyView() {
 
       {activeCluster.gateway.mode === 'live' && (
         <p className="px-4 py-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-          流光展示真实采集请求、应答与 Remoting 连接事件；红色中断表示失败，橙色表示断开。迁徙连线表示已验证的 Actor 归属变化。成员与选主变化显示在节点和事件中；Gossip / Raft 投票报文未逐边采集。
+          连线表示最近 10 秒观测到的通信路径，不代表完整 TCP 连接表。机房圆只表示分组；流光方向表示消息方向，连接事件表示建连方向。采集请求默认隐藏，可在图层中开启。Raft 投票报文尚未逐边采集。
         </p>
       )}
+      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 px-4 pb-1 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+        <span style={{ color: 'var(--flow-gossip)' }}>Gossip 近 10 秒上报 {activeCluster.telemetry?.gossip?.reportingNodes ?? 0}/{activeCluster.nodes.length} 节点</span>
+        {(activeCluster.telemetry?.gossip?.dropped ?? 0) > 0 && <span style={{ color: 'var(--status-leaving)' }}>观测额度丢弃 {activeCluster.telemetry?.gossip?.dropped} 次</span>}
+        <span>采集观察节点：{activeCluster.nodes.find(node => node.id === activeCluster.localNodeId)?.name ?? '等待确认'}</span>
+        <span>发送表示交给发送通道，不等于对端收到；缺少连线表示本窗口未观测</span>
+      </div>
       {/* Layer toggles + choreography controls */}
       <TopologyToolbar />
 

@@ -199,7 +199,7 @@ Vivid Console 通过开放、解耦的 **HTTP + WebSocket JSON 协议** 对接�
 
 ### 3.3 边缘流量聚合帧 (`edge_flow`)
 
-仅以实际按边/协议记录的计数生成 `observation: "observed"` 流量。已测量窗口为空时使用 `no_observed_traffic`，没有埋点则使用 `unknown`；未知不能以固定值、随机端点、成员关系或 Actor 归属推算流量。参考节点提供 `telemetry`（实际跨节点采集请求、成功回复及失败尝试）、`business`（成功部署探测对应的逻辑请求与回复）和 `connection`（真实 Remoting 连接建立、关闭、连接失败、发送失败事件）观测。端点以当前节点实例 ID 标识，地址无法唯一匹配时只保留事件，不画边；`rate` 支持小数，窗口内没有成功采样时保持 `unknown`。这些是逻辑应答端点，不表示中间路由。Raft/Gossip 等未埋点协议仍未知。以下仅为协议格式示例：
+仅以实际按边/协议记录的计数生成 `observation: "observed"` 流量。已测量窗口为空时使用 `no_observed_traffic`，没有埋点则使用 `unknown`；未知不能以固定值、随机端点、成员关系或 Actor 归属推算流量。参考节点提供 `telemetry`（实际跨节点采集请求、成功回复及失败尝试）、`business`（成功部署探测对应的逻辑请求与回复）和 `connection`（真实 Remoting 连接建立、关闭、连接失败、发送失败事件）观测。端点以当前节点实例 ID 标识，地址无法唯一匹配时只保留事件，不画边；`rate` 支持小数，窗口内没有成功采样时保持 `unknown`。这些是逻辑应答端点，不表示中间路由。Gossip 提供本地逐边操作观测，语义见下文；Raft 逐边报文仍未采集。以下仅为协议格式示例：
 ```json
 {
   "type": "edge_flow",
@@ -287,3 +287,13 @@ Coordination 增加可选的 `localNodeId`、`localRole` 和 `lastTransition`（
 已验证 Actor 宿主改变且提交代次提高时，VirtualActorMigratedEvent 的 sourceNode / targetNode 均为成员实例 ID，同时发布单次 migration 归属关系动画。归属动画表示观测到的所有权变化，不代表状态传输报文、字节数或完成进度。短暂 UNKNOWN 期间仍保留内部历史比较基线，公开当前归属继续显示 UNKNOWN。
 
 HTTP snapshot 与 WS snapshot_patch 的可选 localNodeId 指向生成该采样的网关成员实例，前端优先采用该值；同一入口在网关副本间故障切换时，不再用另一条 health 请求的本地 ID 标注当前快照。
+
+### Gossip 逐边观测与拓扑语义
+
+部署节点启用 Vivid 的 `WithActorSystemClusterGossipTrafficObservation`，订阅 `ves.ClusterGossipTrafficEvent`。框架每批至多 128 个元数据组合、至多每秒一批；节点代理最多保留 256 个累计组合，60 秒未更新后回收，并报告额度丢弃。批次不含载荷，不保证 EventStream、采集和 WebSocket 无丢失。
+
+`telemetry.gossip` 提供 `enabledNodes`、`reportingNodes`、`expectedNodes` 与 `dropped`；reportingNodes 是近采样有效期内收到 Gossip 批次的节点数，不是集群健康或报文完整率。Dropped 是仍有新鲜节点样本中的累计额度丢弃数，节点重启、离开或样本过期时可能降低。
+
+Gossip 流光由节点本地 dispatch 计数的增量产生，`dispatchOnly: true` 表示交给 Remoting / UDP 发送队列，不确认网络写入或对端接收；不播放到达确认波纹。receive 保留计数及覆盖依据，不再重复画一次同报文。timeout 单次表示直接探测预算耗尽，标记 failed。启动基线、旧批次、过期样本、无法唯一关联到当前启动实例的地址不产生流光。
+
+背景路径仅保留最近十秒实际观测的通信，不根据同机房、Leader、选中或悬停关系补线；切换图层同时隐藏相应路径与流光。机房圆是分组，不是入口或路由器。采集流量默认隐藏；连接事件虚线表示近期连接动作，方向不是业务方向，亦不表示完整的存活 TCP 会话表。Raft 逐边报文仍未采集，选主结果见节点和事件。

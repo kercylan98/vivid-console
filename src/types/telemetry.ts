@@ -1,6 +1,8 @@
 export type PacketKind = 'gossip' | 'raft' | 'business' | 'telemetry' | 'migration' | 'fence' | 'connection';
 
 export interface FlowVisual {
+  /** Handed to a sender; no peer receipt is implied. */
+  dispatchOnly?: boolean;
   label?: string;
   outcome?: 'ok' | 'failed' | 'closed';
   oneShot?: boolean;
@@ -78,6 +80,7 @@ export interface MetricSample {
 }
 
 export interface TelemetryObservation {
+  gossip?: { enabledNodes: number; reportingNodes: number; expectedNodes: number; dropped: number };
   enabled: boolean;
   intervalMs: number;
   deploymentWorkloadEnabled: boolean;

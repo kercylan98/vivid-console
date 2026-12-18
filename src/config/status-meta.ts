@@ -150,19 +150,19 @@ export const PACKET_KIND_META: Record<
   PacketKind,
   { label: string; shortLabel: string; colorVar: string; description: string }
 > = {
-  telemetry: { label: '节点采集请求 / 应答', shortLabel: '采集', colorVar: '--text-muted', description: '真实采集请求、应答及失败；红色中断表示请求失败，不表示已送达目标' },
-  connection: { label: 'Remoting 连接事件', shortLabel: '连接', colorVar: '--status-joining', description: '各节点实际观测到的握手完成、连接断开、连接失败和发送失败；连接事件不等于业务报文' },
+  telemetry: { label: '节点采集请求 / 应答', shortLabel: '采集', colorVar: '--text-muted', description: '网关向各节点发起的真实采集请求与应答，天然呈星状；默认隐藏，红色中断表示请求失败' },
+  connection: { label: 'Remoting 连接事件', shortLabel: '连接', colorVar: '--status-joining', description: '虚线表示近期握手、断开和失败事件；方向表示拨号或失败动作，不代表全部活跃 TCP 会话' },
   gossip: {
     label: 'Gossip 成员同步',
     shortLabel: 'Gossip',
     colorVar: '--flow-gossip',
-    description: 'Ping/Pong 视图版本向量交换与机房轮换探测',
+    description: '框架实际处理的 Ping / Pong / Ack 与探测超时，按秒聚合；发送不代表对端收到，接收计数不重复画流光',
   },
   raft: {
     label: 'Raft 协调复制',
     shortLabel: 'Raft',
     colorVar: '--flow-raft',
-    description: 'Leader 心跳、WAL 日志复制与多数派确认',
+    description: '当前网关未逐边采集 Raft 心跳、复制和投票；选主结果见节点与事件',
   },
   business: {
     label: 'Actor Tell / Ask',
@@ -180,7 +180,7 @@ export const PACKET_KIND_META: Record<
     label: '故障探测 / 封禁',
     shortLabel: '封禁',
     colorVar: '--flow-fence',
-    description: '可达性超时告警与失效会话条件封禁通知',
+    description: '仅显示协议明确上报的封禁流；不从节点失联推导报文',
   },
 };
 

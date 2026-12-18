@@ -26,13 +26,13 @@ export function MetricChip({ label, value, subvalue, accent, icon }: MetricChipP
           {icon}
         </span>
       )}
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1">
         <div className="truncate text-[11px] leading-tight" style={{ color: 'var(--text-muted)' }}>
           {label}
         </div>
         <div className="flex items-baseline gap-1.5">
           <span
-            className="font-mono-tabular text-sm font-semibold leading-tight"
+            className="font-mono-tabular shrink-0 whitespace-nowrap text-sm font-semibold leading-tight"
             style={{ color: accent ?? 'var(--text-primary)' }}
           >
             {value}

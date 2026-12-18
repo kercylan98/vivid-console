@@ -4,7 +4,7 @@ import { PACKET_KIND_META } from '@/config/status-meta';
 import { useConsole } from '@/store/console-store';
 import type { PacketKind } from '@/types/telemetry';
 
-const PACKET_KINDS: PacketKind[] = ['telemetry', 'connection', 'gossip', 'raft', 'business', 'migration', 'fence'];
+const PACKET_KINDS: PacketKind[] = ['gossip', 'business', 'connection', 'telemetry', 'migration', 'raft', 'fence'];
 
 export function TopologyToolbar() {
   const {
@@ -36,6 +36,7 @@ export function TopologyToolbar() {
               type="button"
               onClick={() => toggleLayer(kind)}
               title={meta.description}
+              aria-pressed={active}
               className="inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-[11px] font-medium transition-opacity"
               style={{
                 backgroundColor: active ? 'var(--bg-elevated)' : 'transparent',
@@ -63,7 +64,7 @@ export function TopologyToolbar() {
             color: layers.showDataCenters ? 'var(--text-primary)' : 'var(--text-muted)',
           }}
         >
-          机房
+          机房分组
         </button>
       </div>
 

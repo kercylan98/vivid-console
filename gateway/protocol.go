@@ -44,12 +44,21 @@ type SnapshotResponse struct {
 	Telemetry        *TelemetryDTO     `json:"telemetry,omitempty"`
 }
 
+// GossipObservationDTO 描述近期 Gossip 观测覆盖和有界缓冲的丢弃计数。
+type GossipObservationDTO struct {
+	EnabledNodes   int    `json:"enabledNodes"`
+	ReportingNodes int    `json:"reportingNodes"`
+	ExpectedNodes  int    `json:"expectedNodes"`
+	Dropped        uint64 `json:"dropped"`
+}
+
 // TelemetryDTO 描述采集行为；未按边和协议埋点时，流量归因为 unknown。
 type TelemetryDTO struct {
-	Enabled                   bool   `json:"enabled"`
-	IntervalMs                int    `json:"intervalMs"`
-	DeploymentWorkloadEnabled bool   `json:"deploymentWorkloadEnabled"`
-	TrafficObservation        string `json:"trafficObservation"`
+	Gossip                    *GossipObservationDTO `json:"gossip,omitempty"`
+	Enabled                   bool                  `json:"enabled"`
+	IntervalMs                int                   `json:"intervalMs"`
+	DeploymentWorkloadEnabled bool                  `json:"deploymentWorkloadEnabled"`
+	TrafficObservation        string                `json:"trafficObservation"`
 }
 
 type NodeRemotingDTO struct {
@@ -207,15 +216,16 @@ type MetricSampleDTO struct {
 }
 
 type EdgeFlowDelta struct {
-	Label       string  `json:"label,omitempty"`
-	Outcome     string  `json:"outcome,omitempty"` // ok | failed | closed
-	Count       uint64  `json:"count,omitempty"`
-	OneShot     bool    `json:"oneShot,omitempty"`
-	FromNodeID  string  `json:"fromNodeId"`
-	ToNodeID    string  `json:"toNodeId"`
-	Kind        string  `json:"kind"` // telemetry | connection | gossip | raft | business | migration | fence
-	Rate        float64 `json:"rate"`
-	BytesPerSec int     `json:"bytesPerSec,omitempty"`
+	Label        string  `json:"label,omitempty"`
+	Outcome      string  `json:"outcome,omitempty"` // ok | failed | closed
+	Count        uint64  `json:"count,omitempty"`
+	DispatchOnly bool    `json:"dispatchOnly,omitempty"`
+	OneShot      bool    `json:"oneShot,omitempty"`
+	FromNodeID   string  `json:"fromNodeId"`
+	ToNodeID     string  `json:"toNodeId"`
+	Kind         string  `json:"kind"` // telemetry | connection | gossip | raft | business | migration | fence
+	Rate         float64 `json:"rate"`
+	BytesPerSec  int     `json:"bytesPerSec,omitempty"`
 }
 
 type StreamFrame struct {

@@ -75,7 +75,7 @@ interface ConsoleContextValue {
 
 const DEFAULT_LAYERS: LayerVisibility = {
   connection: true,
-  telemetry: true,
+  telemetry: false,
   gossip: true,
   raft: true,
   business: true,

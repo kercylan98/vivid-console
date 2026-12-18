@@ -195,101 +195,39 @@ export function drawDataCenterRegions(
   }
 }
 
-export function drawMeshEdges(
+/** 仅绘制最近十秒实际观测到的通信方向，不由机房、角色或焦点推导连线。 */
+export function drawObservedPaths(
   ctx: CanvasRenderingContext2D,
   layout: TopologyLayout,
   fluidEngine: TopologyFluidEngine,
   center: Point2D,
   selectedNodeId: string | null,
   hoveredNodeId: string | null,
-  timeSec: number,
+  layers: LayerVisibility,
   palette: PaletteTokens
 ) {
-  const positioned = Array.from(layout.nodes.values());
   const focusId = hoveredNodeId ?? selectedNodeId;
-  const dense = positioned.length >= 6;
-
-  for (let i = 0; i < positioned.length; i++) {
-    for (let j = i + 1; j < positioned.length; j++) {
-      const a = positioned[i];
-      const b = positioned[j];
-      if (a.node.status === 'REMOVED' && b.node.status === 'REMOVED') continue;
-
-      const sameDc = a.node.dataCenter === b.node.dataCenter;
-      const isRaftPair =
-        a.node.coordinationKind !== 'worker' &&
-        b.node.coordinationKind !== 'worker' &&
-        (a.node.coordinationKind === 'leader' || b.node.coordinationKind === 'leader');
-      const isConnectedToFocus = Boolean(focusId && (a.node.id === focusId || b.node.id === focusId));
-      const isLeavingEdge =
-        a.node.status === 'LEAVING' ||
-        b.node.status === 'LEAVING' ||
-        a.node.status === 'EXITING' ||
-        b.node.status === 'EXITING';
-      const isBrokenEdge =
-        a.node.reachability === 'UNREACHABLE' ||
-        b.node.reachability === 'UNREACHABLE' ||
-        a.node.status === 'REMOVED' ||
-        b.node.status === 'REMOVED';
-
-      const liveGlow = fluidEngine.getEdgeGlow(a.node.id, b.node.id);
-
-      // In dense clusters, keep non-structural background mesh whisper-quiet unless active or focused
-      const isStructural = sameDc || isRaftPair || isLeavingEdge || isBrokenEdge || isConnectedToFocus || Boolean(liveGlow);
-      if (dense && !isStructural) {
-        continue;
-      }
-
-      const arcOffset = computeEdgeArcOffset(a, b, center, 0);
-      const sample = sampleQuadraticEdge(a, b, 0.5, arcOffset);
-
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.quadraticCurveTo(sample.ctrlX, sample.ctrlY, b.x, b.y);
-
-      if (isBrokenEdge) {
-        ctx.strokeStyle =
-          a.node.status === 'REMOVED' || b.node.status === 'REMOVED'
-            ? 'rgba(100,116,139,0.14)'
-            : 'rgba(239,68,68,0.32)';
-        ctx.setLineDash([4, 7]);
-        ctx.lineWidth = isConnectedToFocus ? 1.5 : 1.1;
-      } else if (isLeavingEdge) {
-        ctx.strokeStyle = 'rgba(245,158,11,0.44)';
-        ctx.setLineDash([8, 6]);
-        ctx.lineDashOffset = -timeSec * 38;
-        ctx.lineWidth = 1.45;
-      } else if (isRaftPair) {
-        ctx.strokeStyle = isConnectedToFocus ? palette.gold : palette.edgeRaft;
-        ctx.lineWidth = isConnectedToFocus ? 1.8 : 1.25;
-      } else if (isConnectedToFocus) {
-        ctx.strokeStyle = palette.edgeHighlight;
-        ctx.lineWidth = 1.35;
-      } else if (sameDc) {
-        ctx.strokeStyle = palette.edgeBase;
-        ctx.lineWidth = 1;
-      } else {
-        // Subtle ephemeral conduit appearing softly when a live stream crosses it
-        ctx.strokeStyle = palette.edgeBase;
-        ctx.globalAlpha = liveGlow ? Math.min(0.65, liveGlow.intensity * 0.7) : 0.45;
-        ctx.lineWidth = 0.9;
-      }
-      ctx.stroke();
-
-      // Dynamic curved conduit illumination synchronized with traversing fluid light-ribbons
-      if (liveGlow && !isBrokenEdge) {
-        ctx.setLineDash([]);
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.quadraticCurveTo(sample.ctrlX, sample.ctrlY, b.x, b.y);
-        ctx.strokeStyle = palette.packets[liveGlow.kind];
-        ctx.globalAlpha = liveGlow.intensity * 0.30;
-        ctx.lineWidth = 2.4;
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
+  const now = performance.now();
+  for (const path of fluidEngine.getObservedPaths(layers, now)) {
+    const from = layout.nodes.get(path.fromNodeId);
+    const to = layout.nodes.get(path.toNodeId);
+    if (!from || !to || from.node.status === 'REMOVED' || to.node.status === 'REMOVED') continue;
+    const focused = focusId === from.node.id || focusId === to.node.id;
+    const faded = Math.max(0, 1 - (now - path.observedAt) / 10000);
+    const interrupted = path.outcome === 'failed' || path.outcome === 'closed';
+    const color = path.outcome === 'failed' ? palette.error : path.outcome === 'closed' ? palette.leaving : palette.packets[path.kind];
+    const arc = computeEdgeArcOffset(from, to, center, 1);
+    const sample = sampleQuadraticEdge(from, to, 0.64, arc);
+    ctx.save();
+    ctx.globalAlpha = faded * (focusId && !focused ? 0.08 : focused ? 0.55 : 0.24) * (path.kind === 'telemetry' ? 0.6 : 1);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = focused ? 1.5 : 0.9;
+    ctx.setLineDash(interrupted ? [3, 5] : path.kind === 'connection' ? [6, 5] : []);
+    ctx.beginPath();
+    ctx.moveTo(from.x, from.y);
+    ctx.quadraticCurveTo(sample.ctrlX, sample.ctrlY, to.x, to.y);
+    ctx.stroke();
+    ctx.restore();
   }
 }
 

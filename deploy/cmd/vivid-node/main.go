@@ -38,6 +38,7 @@ func (*agentTelemetryReq) Decode(r *vivid.Reader, _ any) error {
 }
 
 type agentTelemetryReply struct {
+	GossipJSON                  string
 	TransportJSON               string
 	InstanceID                  string
 	BootID                      string
@@ -65,7 +66,7 @@ type agentTelemetryReply struct {
 
 func (*agentTelemetryReply) Encode(w *vivid.Writer, message any) error {
 	m := message.(*agentTelemetryReply)
-	return w.WriteString(m.TransportJSON).WriteString(m.InstanceID).WriteBool(m.BusinessObserved).WriteString(m.BootID).WriteInteger(m.SampledAt).WriteInteger(m.BusinessRequestsTotal).WriteInteger(m.AdmissionRejectedTotal).
+	return w.WriteString(m.GossipJSON).WriteString(m.TransportJSON).WriteString(m.InstanceID).WriteBool(m.BusinessObserved).WriteString(m.BootID).WriteInteger(m.SampledAt).WriteInteger(m.BusinessRequestsTotal).WriteInteger(m.AdmissionRejectedTotal).
 		WriteString(m.NodeName).
 		WriteString(m.CoordKind).
 		WriteInteger(m.CoordNodeID).
@@ -87,6 +88,9 @@ func (*agentTelemetryReply) Encode(w *vivid.Writer, message any) error {
 
 func (*agentTelemetryReply) Decode(r *vivid.Reader, message any) error {
 	m := message.(*agentTelemetryReply)
+	if err := r.ReadString(&m.GossipJSON); err != nil {
+		return err
+	}
 	if err := r.ReadString(&m.TransportJSON); err != nil {
 		return err
 	}
@@ -175,19 +179,24 @@ func (*agentDrainReply) Decode(r *vivid.Reader, message any) error {
 // --- Local @console-agent Actor reachable via Vivid location-transparent Ask ---
 
 type consoleAgentActor struct {
-	transport    map[string]transportObservation
-	instanceID   string
-	bootID       string
-	nodeName     string
-	coordNodeID  uint64
-	hostsVirtual bool
-	collector    *metrics.DefaultMetrics
-	admin        *clusteradmin.Client
+	gossip        map[string]gossipRecord
+	gossipEnabled bool
+	gossipAt      int64
+	gossipDropped uint64
+	transport     map[string]transportObservation
+	instanceID    string
+	bootID        string
+	nodeName      string
+	coordNodeID   uint64
+	hostsVirtual  bool
+	collector     *metrics.DefaultMetrics
+	admin         *clusteradmin.Client
 }
 
 func (a *consoleAgentActor) OnReceive(ctx vivid.ActorContext) {
 	switch message := ctx.Message().(type) {
 	case *vivid.OnLaunch:
+		ctx.EventStream().Subscribe(ctx, ves.ClusterGossipTrafficEvent{})
 		ctx.EventStream().Subscribe(ctx, ves.ClusterMembersChangedEvent{})
 		a.admin.Snapshot(time.Second).PipeTo(ctx.Ref().ToActorRefs())
 		ctx.EventStream().Subscribe(ctx, ves.RemotingEnvelopSendFailedEvent{})
@@ -199,6 +208,8 @@ func (a *consoleAgentActor) OnReceive(ctx vivid.ActorContext) {
 		if snapshot, ok := message.Message.(vivid.ClusterSnapshot); ok && message.Error == nil {
 			a.instanceID = snapshot.LocalID()
 		}
+	case ves.ClusterGossipTrafficEvent:
+		a.recordGossip(message)
 	case ves.ClusterMembersChangedEvent:
 		a.instanceID = message.Snapshot.LocalID()
 	case ves.RemotingInboundConnectionEstablishedEvent:
@@ -231,6 +242,7 @@ func (a *consoleAgentActor) OnReceive(ctx vivid.ActorContext) {
 			}
 		}
 
+		reply.GossipJSON = a.gossipJSON()
 		reply.TransportJSON = a.transportJSON()
 		reply.InstanceID = a.instanceID
 		reply.BootID, reply.NodeName, reply.CoordKind = a.bootID, a.nodeName, coordKind
@@ -448,6 +460,7 @@ func (ag *liveAggregator) pollAllPeers(system vivid.ActorSystem, admin *clustera
 		if prev != nil {
 			prior = prev.reply
 		}
+		flows = append(flows, gossipDeltas(n, reply, prior, baseNodes, seconds)...)
 		observedFlows, transportEvents := transportDeltas(n, reply, prior, baseNodes, seconds)
 		flows = append(flows, observedFlows...)
 		for _, event := range transportEvents {
@@ -770,6 +783,21 @@ func (ag *liveAggregator) enrich(base gateway.SnapshotResponse, system vivid.Act
 
 	base.StoreRecords = append([]gateway.StoreRecordDTO{}, ag.storeRecords...)
 	base.Telemetry = ag.collection.observation()
+	base.Telemetry.Gossip = &gateway.GossipObservationDTO{ExpectedNodes: len(base.Nodes)}
+	for _, node := range base.Nodes {
+		sample := ag.peers[node.ID]
+		if sample == nil || sample.reply == nil {
+			continue
+		}
+		var report gossipReport
+		if json.Unmarshal([]byte(sample.reply.GossipJSON), &report) == nil && report.Enabled && time.Since(sample.sampledAt) < max(10*time.Second, 3*ag.collection.TelemetryInterval) {
+			base.Telemetry.Gossip.EnabledNodes++
+			if age := sample.reply.SampledAt/int64(time.Millisecond) - report.LastBatchAt; report.LastBatchAt > 0 && age >= 0 && age <= max(10*time.Second, 3*ag.collection.TelemetryInterval).Milliseconds() {
+				base.Telemetry.Gossip.ReportingNodes++
+			}
+			base.Telemetry.Gossip.Dropped += report.Dropped
+		}
+	}
 	base.Telemetry.TrafficObservation = ag.flowObservation
 	if base.Telemetry.TrafficObservation == "" {
 		base.Telemetry.TrafficObservation = "unknown"
@@ -807,6 +835,7 @@ func main() {
 
 	clusterOpts := []vivid.ActorSystemClusterOption{
 		vivid.WithActorSystemClusterName(clusterName),
+		vivid.WithActorSystemClusterGossipTrafficObservation(collection.Telemetry),
 		vivid.WithActorSystemClusterDataCenter(dc),
 		vivid.WithActorSystemClusterBootstrap(isBootstrap),
 	}
@@ -891,12 +920,13 @@ func main() {
 
 	// Register local @console-agent actor on every node for real cross-node telemetry & remote drain
 	agent := &consoleAgentActor{
-		nodeName:     nodeName,
-		bootID:       fmt.Sprintf("%s-%d", nodeName, time.Now().UnixNano()),
-		coordNodeID:  coordNodeID,
-		hostsVirtual: hostVirtual,
-		collector:    collector,
-		admin:        admin,
+		gossipEnabled: collection.Telemetry,
+		nodeName:      nodeName,
+		bootID:        fmt.Sprintf("%s-%d", nodeName, time.Now().UnixNano()),
+		coordNodeID:   coordNodeID,
+		hostsVirtual:  hostVirtual,
+		collector:     collector,
+		admin:         admin,
 	}
 	agentRef, err := system.ActorOf(agent, vivid.WithActorName("console-agent"))
 	if err != nil {
