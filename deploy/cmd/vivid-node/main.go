@@ -869,11 +869,9 @@ func main() {
 		clusterOpts = append(clusterOpts, vivid.WithActorSystemClusterSeeds(seeds...))
 	}
 	if len(coordMembers) > 0 {
-		preferredDCs := map[string]string{}
 		clusterOpts = append(clusterOpts, vivid.WithActorSystemClusterCoordinationMembers(coordMembers))
-		clusterOpts = append(clusterOpts, vivid.WithActorSystemClusterVirtualActors(vivid.VirtualActorRoutingOptions{
-			PreferredDataCenters: preferredDCs,
-			RebalanceInterval:    20 * time.Second,
+		clusterOpts = append(clusterOpts, vivid.WithActorSystemClusterVirtualActorRouting(vivid.VirtualActorRoutingOptions{
+			RebalanceInterval: 20 * time.Second,
 		}))
 	}
 	// 分片声明沿用 Vivid 原生选项，不由 Console 推导投票权或改写持久化目录。
@@ -923,8 +921,8 @@ func main() {
 		vivid.WithActorSystemClusterOptions(clusterOpts...),
 	}
 
+	probeKind := vivid.NewVirtualActorKind[string]("deployment-probe")
 	if hostVirtual && collection.Workload {
-		probeKind := vivid.NewVirtualActorKind[string]("deployment-probe")
 		sysOpts = append(sysOpts, vivid.WithActorSystemVirtualActor(probeKind,
 			func(string) (*workload.Actor, error) {
 				return &workload.Actor{NodeName: nodeName, Collector: collector}, nil
@@ -982,7 +980,11 @@ func main() {
 		go runCollectionLoop(runContext, collection.Workload, collection.WorkloadInterval, func() {
 			spec := trackedActors[idx%len(trackedActors)]
 			idx++
-			ref := system.Cluster().VirtualRef(spec.Kind, spec.Name)
+			ref, err := probeKind.Ref(spec.Name)
+			if err != nil {
+				log.Printf("[%s] invalid deployment probe identity %q: %v", clusterName, spec.Name, err)
+				return
+			}
 			if result, err := system.Ask(ref, &workload.Request{Delta: 1}, 2*time.Second).Result(); err == nil {
 				if reply, ok := result.(*workload.Reply); ok {
 					ag.mu.Lock()

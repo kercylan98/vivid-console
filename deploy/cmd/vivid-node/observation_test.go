@@ -22,6 +22,11 @@ import (
 func TestLiveObservationAndClusterUniqueActor(t *testing.T) {
 	addresses := []string{collectionTestAddress(t), collectionTestAddress(t), collectionTestAddress(t)}
 	members := map[uint64]string{1: addresses[0], 2: addresses[1], 3: addresses[2]}
+	counters := vivid.NewVirtualActorKind[string]("counter")
+	identity, err := counters.Ref("cluster-unique")
+	if err != nil {
+		t.Fatal(err)
+	}
 	var systems []vivid.ActorSystem
 	var admins []*clusteradmin.Client
 	stopped := make([]bool, 3)
@@ -35,7 +40,6 @@ func TestLiveObservationAndClusterUniqueActor(t *testing.T) {
 			vivid.WithActorSystemClusterGracefulShutdownTimeout(20 * time.Millisecond),
 			vivid.WithActorSystemClusterCoordinationMembers(members),
 			vivid.WithActorSystemClusterCoordination(vivid.ClusterCoordinationOptions{NodeID: uint64(i + 1), Path: filepath.Join(t.TempDir(), "node.wal"), Create: true, HeartbeatInterval: 30 * time.Millisecond, ElectionMin: 150 * time.Millisecond, ElectionMax: 300 * time.Millisecond}),
-			vivid.WithActorSystemClusterVirtualActors(vivid.VirtualActorRoutingOptions{}),
 		}
 		if i > 0 {
 			opts = append(opts, vivid.WithActorSystemClusterSeeds(addresses[0]))
@@ -50,7 +54,7 @@ func TestLiveObservationAndClusterUniqueActor(t *testing.T) {
 				reg.RegisterMessage("tick.req", new(workload.Request))
 				reg.RegisterMessage("tick.reply", new(workload.Reply))
 			})),
-			vivid.WithActorSystemVirtualActor(vivid.NewVirtualActorKind[string]("counter"), func(string) (*workload.Actor, error) {
+			vivid.WithActorSystemVirtualActor(counters, func(string) (*workload.Actor, error) {
 				return &workload.Actor{NodeName: name, Collector: collector}, nil
 			}),
 		)
@@ -132,7 +136,7 @@ func TestLiveObservationAndClusterUniqueActor(t *testing.T) {
 		go func(system vivid.ActorSystem) {
 			defer wait.Done()
 			for range 4 {
-				message, err := system.Ask(system.Cluster().VirtualRef("counter", "cluster-unique"), &workload.Request{Delta: 1}, 4*time.Second).Result()
+				message, err := system.Ask(identity, &workload.Request{Delta: 1}, 4*time.Second).Result()
 				reply, _ := message.(*workload.Reply)
 				replies <- result{reply, err}
 			}

@@ -104,6 +104,11 @@ func TestCollectionModes(t *testing.T) {
 		telemetry, probe bool
 	}{{"idle-no-collection", false, false}, {"idle-collection", true, false}, {"probe-collection", true, true}} {
 		t.Run(mode.name, func(t *testing.T) {
+			counters := vivid.NewVirtualActorKind[string]("counter")
+			identity, err := counters.Ref("probe")
+			if err != nil {
+				t.Fatal(err)
+			}
 			addresses := []string{collectionTestAddress(t), collectionTestAddress(t)}
 			collectors := []*metrics.DefaultMetrics{metrics.NewDefaultMetrics(), metrics.NewDefaultMetrics()}
 			var systems []vivid.ActorSystem
@@ -115,14 +120,14 @@ func TestCollectionModes(t *testing.T) {
 				reg.RegisterMessage("probe.reply", new(workload.Reply))
 			}))
 			for index, address := range addresses {
-				opts := []vivid.ActorSystemClusterOption{vivid.WithActorSystemClusterName("collection-modes"), vivid.WithActorSystemClusterBootstrap(index == 0), vivid.WithActorSystemClusterLaunchDelay(0), vivid.WithActorSystemClusterCoordinationMembers(map[uint64]string{1: addresses[0]}), vivid.WithActorSystemClusterVirtualActors(vivid.VirtualActorRoutingOptions{})}
+				opts := []vivid.ActorSystemClusterOption{vivid.WithActorSystemClusterName("collection-modes"), vivid.WithActorSystemClusterBootstrap(index == 0), vivid.WithActorSystemClusterLaunchDelay(0), vivid.WithActorSystemClusterCoordinationMembers(map[uint64]string{1: addresses[0]})}
 				if index == 0 {
 					opts = append(opts, vivid.WithActorSystemClusterCoordination(vivid.ClusterCoordinationOptions{NodeID: 1, Path: filepath.Join(t.TempDir(), "node.wal"), Create: true}))
 				} else {
 					opts = append(opts, vivid.WithActorSystemClusterSeeds(addresses[0]))
 				}
 				collector := collectors[index]
-				system := bootstrap.NewActorSystem(register, vivid.WithActorSystemLogger(log.NewSilentLogger()), vivid.WithActorSystemEnableMetrics(true), vivid.WithActorSystemMetrics(collector), vivid.WithActorSystemRemoting(address), vivid.WithActorSystemClusterOptions(opts...), vivid.WithActorSystemVirtualActor(vivid.NewVirtualActorKind[string]("counter"), func(string) (*workload.Actor, error) {
+				system := bootstrap.NewActorSystem(register, vivid.WithActorSystemLogger(log.NewSilentLogger()), vivid.WithActorSystemEnableMetrics(true), vivid.WithActorSystemMetrics(collector), vivid.WithActorSystemRemoting(address), vivid.WithActorSystemClusterOptions(opts...), vivid.WithActorSystemVirtualActor(counters, func(string) (*workload.Actor, error) {
 					return &workload.Actor{NodeName: address, Collector: collector}, nil
 				}))
 				if err := system.Start(); err != nil {
@@ -188,7 +193,7 @@ func TestCollectionModes(t *testing.T) {
 			go func() {
 				defer wait.Done()
 				runCollectionLoop(ctx, mode.probe, ag.collection.WorkloadInterval, func() {
-					_, err := systems[0].Ask(systems[0].Cluster().VirtualRef("counter", "probe"), &workload.Request{Delta: 1}, time.Second).Result()
+					_, err := systems[0].Ask(identity, &workload.Request{Delta: 1}, time.Second).Result()
 					if err != nil {
 						unknown.Add(1)
 						errorsMu.Lock()

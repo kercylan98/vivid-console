@@ -11,7 +11,7 @@
 - **多集群管理**：登记、切换并观测多个独立 Vivid 逻辑集群（`WithActorSystemClusterName`），通过 HTTP/WebSocket Admin Gateway 和 `VITE_LIVE_CLUSTERS` 接入，不提供模拟数据回退。
 - **60fps 曲线拓扑**：HiDPI Canvas2D 展示 `DataCenter` 分组、观测到的通信方向、流光和到达波纹，以及 `LEAVING → EXITING → REMOVED` 状态变化。归属路径仅来自实际观测到的变更；`UNREACHABLE` 本身不表示已迁移。
 - **节点与机房**：分别展示 Gossip `ClusterMemberStatus` 与本地 `ClusterReachability`，保留网关本机 `UNKNOWN` 的语义，并提供 `DrainVirtualActors` 管理操作。
-- **虚拟 Actor**：观测 `VirtualRef(kind, name)` 的归属（`LookupOwnership`）、递增 `Generation`、`OnRestoreVirtualState` 持久化快照大小及跨机房迁移。
+- **虚拟 Actor**：观测 `kind.Ref(key)` 的归属（`LookupOwnership`）、递增 `Generation`、`OnRestoreVirtualState` 持久化快照大小及跨机房迁移。
 - **协调与集群共享存储**：本地 Raft、Term / Commit / Applied、Voter / Learner `ChangeMembers` 晋升，以及命名空间 `Cluster().Store` 的 `Create` / `CompareAndSwap` / `Delete`。
 - **Go Admin Gateway（`github.com/kercylan98/vivid-console/gateway`）**：
   - 开放的 [Vivid Admin Gateway Protocol v1](PROTOCOL.md)，使用 HTTP 和 WebSocket（`/api/v1/stream`）。
@@ -128,7 +128,7 @@ Console 只连接真实 Admin Gateway。未配置端点时保留空连接，不�
 
 主动遥测默认 `VIVID_TELEMETRY_ENABLED=true`、`VIVID_TELEMETRY_INTERVAL=1600ms`。首次采样或计数重置没有速率依据。内部 Actor 计数包含框架和采集活动。业务吞吐必须来自应用声明范围内的实际埋点，不能由内部消息推算。
 
-`deploy/workload` 是独立且默认关闭的探测应用。设置 `VIVID_DEPLOYMENT_WORKLOAD_ENABLED=true` 后，会注册并调用三个集群唯一 `VirtualRef("deployment-probe", name)`，名称为 `cluster`、`region-a`、`region-b`；实际保存 Raft 状态后才应答。`VIVID_DEPLOYMENT_WORKLOAD_INTERVAL` 默认为 `900ms`。它们是部署探针，不是订单、会话、房间或推算的用户流量；不会插入示例共享存储记录。普通集成只需引入 `gateway`，无需引入探测应用。
+`deploy/workload` 是独立且默认关闭的探测应用。设置 `VIVID_DEPLOYMENT_WORKLOAD_ENABLED=true` 后，会注册并调用三个集群唯一 `probeKind.Ref(name)`，名称为 `cluster`、`region-a`、`region-b`；实际保存 Raft 状态后才应答。虚拟 Actor 的作用域跟随发送系统：未配置集群时在本地运行，配置集群后在集群内路由，无需独立启用开关。`VIVID_DEPLOYMENT_WORKLOAD_INTERVAL` 默认为 `900ms`。它们是部署探针，不是订单、会话、房间或推算的用户流量；不会插入示例共享存储记录。普通集成只需引入 `gateway`，无需引入探测应用。
 
 参考节点输出实际遥测请求/应答及失败尝试、成功探测请求/应答、原生 Remoting 建连/断开/失败事件的方向动画，并保留低于每秒一条的速率。失败流光提前终止，不显示成功到达；这些动画不是完整网络流量或路由跳数。Gossip 标签来自实际采集的发送及探测超时，发送不代表对端收到。未逐边埋点的 Raft 流量保持未知，归属变化连线不代表快照传输报文。归属查询失败显示未验证，不把历史宿主当作当前宿主。
 

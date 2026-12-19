@@ -67,7 +67,7 @@ VIVID_NODE_IMAGE=vivid-live-node:dev VIVID_DEPLOYMENT_WORKLOAD_ENABLED=true dock
 VIVID_DEPLOYMENT_WORKLOAD_ENABLED=true docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
-所有节点注册 `deployment-probe` Provider，网关按 `VIVID_DEPLOYMENT_WORKLOAD_INTERVAL`（默认 `900ms`）发送实际请求，三个名字为 `cluster`、`region-a`、`region-b`。它们通过 `VirtualRef(kind,name)` 保持集群唯一性，保存真实 Raft 状态后才回复。指标范围为 `deployment.probe`，统计处理尝试，不等于成功提交速率。界面累计值是最后收到的成功应答。它们不是订单、房间或会话业务。控制台不插入样例共享存储键。
+所有节点注册 `deployment-probe` Provider，网关按 `VIVID_DEPLOYMENT_WORKLOAD_INTERVAL`（默认 `900ms`）发送实际请求，三个名字为 `cluster`、`region-a`、`region-b`。它们通过 `probeKind.Ref(name)` 创建逻辑身份，随系统的集群配置自动在集群内路由并保持唯一性，无需独立启用开关；保存真实 Raft 状态后才回复。指标范围为 `deployment.probe`，统计处理尝试，不等于成功提交速率。界面累计值是最后收到的成功应答。它们不是订单、房间或会话业务。控制台不插入样例共享存储键。
 
 宿主显示 `UNREACHABLE` 时不会直接改写虚拟 Actor 归属。后续逻辑请求须通过多数派一致性读取观察旧会话，跨过其 `FailureTimeout` 且续约版本未变化，才能条件封禁并回收原代次；没有业务请求时不会主动重新激活。旧宿主仍能向多数派续约或当前无多数派时，不应接管。控制台只展示已观察的归属与新代次，不主动迁移，也不重发未知业务请求。
 
